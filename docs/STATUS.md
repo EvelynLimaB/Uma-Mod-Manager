@@ -1,0 +1,129 @@
+# Status — 2026-12-08
+
+Handoff for the next session. Facts here were verified on the date above; do not
+trust memory over this file.
+
+## Snapshot
+
+| item | value |
+|---|---|
+| branch | `main` at `f43b4ef`, working tree clean, remote in sync |
+| Rust | `rust/` crate, 51 tests, 5 behaviour fixtures |
+| Python | frozen except the dev toggle and the `compatibility` field |
+| GUI | running from source, pid 17320, `UMML_ENGINE=rust` |
+| game | **not running** at the time of this snapshot |
+| library | `%LOCALAPPDATA%\UMML Manager` — `active.json` empty, 4 baselines |
+
+## What the Rust engine does today
+
+| module | responsibility |
+|---|---|
+| `target` | `TargetId` = `sha256(canonical dat path)[:20]`, with the Windows `\\?\` trap handled |
+| `safety` | relative-path normalisation, `path_under`, file hashes, atomic copy and atomic write |
+| `journal` | phases `snapshotting → applying → committed`; snapshot digests round-trip the reference format |
+| `recovery` | rolls back an interrupted transaction, deletes `snapshotting`, isolates other targets |
+| `scope` | `(target_id, metadata_fingerprint)`, read only from a real installation |
+| `baseline` | scoped baseline, `VerifiedBaseline`, `restore` gated by type |
+| `deploy` | capture/restore on disk, ownership check in the restore path |
+| `diagnose` | read-only attribution and orphan detection, injected metadata index |
+| `claims` | reads the reference library (`mods.json`, `profiles.json`, prepared paths) |
+| `apply` | `apply_empty` and `apply_claims`: snapshot, baselines, verified copy, journal, active state |
+| `bin/umml` | `plan` / `apply`, `--json`, refuses while the game runs |
+| `bin/fixture_runner` | materialises fixtures, runs operations, compares expectations |
+
+Fixtures: `interrupted-recovery`, `stale-baseline`, `externally-changed`,
+`orphaned-target`, `declared-incompatible` — all PASS in Rust.
+
+## What the field proved
+
+The first real in-game test installed four bundles and the game hung on the home
+screen (mod authored for an older build; not detectable from the manager). Two
+design flaws were found and fixed:
+
+1. **Undo was gated on `sha256(meta)`.** The game rewrites `meta` on launch, so
+   the restore refused to run exactly when it was needed. Undo is now gated on
+   ownership: the live file must match the digest in `active.json`.
+2. **Interrupted transaction appeared in production.** The reference engine
+   recovered it on the next apply; the fixture that freezes this behaviour was
+   validated by reality.
+
+The reference build restored all four files byte-identically from baselines the
+Rust wrote, which also proves the baseline format is compatible in both
+directions.
+
+## Environment
+
+```
+repo      C:\Users\eve\AppData\Local\Temp\opencode\Uma-Mod-Manager
+venv      %TEMP%\opencode\umml-dev-venv      (Python 3.14, requirements installed)
+library   %LOCALAPPDATA%\UMML Manager
+game dat  D:\SteamLibrary\steamapps\common\UmamusumePrettyDerby\
+          UmamusumePrettyDerby_Data\Persistent\dat
+game meta ...\Persistent\meta                 (80 MB, encrypted; key known)
+decrypted ...\Persistent\meta_decrypted_<id>.db  (77 MB cache, 191k rows)
+```
+
+Commands:
+
+```powershell
+cargo test --manifest-path rust/Cargo.toml
+cargo run --manifest-path rust/Cargo.toml --bin fixture_runner -- fixtures/<name>
+rust\target\release\umml.exe plan  --manager "$env:LOCALAPPDATA\UMML Manager" --profile Default --region global
+rust\target\release\umml.exe apply --manager ... --profile ... --dat ... --meta ...
+```
+
+GUI from source (dev only):
+
+```powershell
+$env:UMML_ENGINE="rust"; $env:UMML_RUST_BIN="...\rust\target\release\umml.exe"
+& "$env:TEMP\opencode\umml-dev-venv\Scripts\python.exe" -m umml_manager.gui
+```
+
+## Spike result: prepare
+
+Findings from the real bundle and metadata:
+
+| question | answer |
+|---|---|
+| bundle format | `UnityFS` confirmed |
+| prepared == source content? | no: `a.e` is a per-asset XOR key, sizes stay equal |
+| how is a target addressed? | `meta.a.n` = asset path, `a.h` = 32-char target name, target path = `h[0:2]/h` |
+| is the mod's asset name in the metadata? | **no** — the bundle must be parsed to learn the names that map |
+| can Rust read the metadata? | only a decrypted copy; the original is encrypted (key is public in `UMML_core.py:395`) |
+
+Prepare is therefore: parse the Unity bundle → look up `a` → XOR-decode → write.
+It is a **2–4 week subsystem**, with two unknowns worth one day each:
+
+- **Spike A:** a Rust crate reads this real bundle and lists the internal names.
+- **Spike B:** `rusqlite` opens the encrypted `meta` (SQLCipher/SQLite3MC), or a
+  C shim is required.
+
+## Open questions
+
+1. Did the game come back after the vanilla restore? It was not running at the
+   snapshot; that is not evidence either way.
+2. Is the tested mod (`gamebanana-638345`) incompatible with the 30/11 build?
+   Its page would say.
+3. Spike A and Spike B verdicts.
+4. Licence at the root of the lineage: accepted risk, recorded in `ROADMAP_GLOBAL.md`.
+5. Releases are published from `release/<version>` branches; merge before
+   announcing, or `main` drifts again.
+
+## Next steps, in order
+
+1. Spike A (1 day) — does Rust read the bundle? Binary answer.
+2. Spike B (half day) — encrypted metadata in Rust?
+3. Decide prepare: port, or a frozen Python sidecar, or a narrower v1.
+4. Import in Rust (folder / zip / 7z) — 3–5 days, no unknown.
+5. UI (Tauri, local assets, CSS themes) — contract already in `PORT_SPEC` §12-13.
+6. GameBanana provider, packaging, migration.
+
+## Traps already paid for
+
+- The Windows manager root is `%LOCALAPPDATA%\UMML Manager`, not `~/.local/share`.
+- `meta` changes on game launch; never gate undo on it.
+- A baseline without `metadata_fingerprint` is refused: fail closed on purpose.
+- Fixture substitution must JSON-escape paths (a raw `C:\…` produces invalid JSON).
+- `bash -n` on a Windows working copy fails on CRLF; validate the committed blob.
+- The GUI strips `compatibility` on import unless it was started after the model
+  change — restart it.
