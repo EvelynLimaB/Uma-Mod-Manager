@@ -21,6 +21,7 @@ fn main() -> ExitCode {
     let mut dat: Option<PathBuf> = None;
     let mut meta: Option<PathBuf> = None;
     let mut region = String::new();
+    let mut json = false;
 
     let mut index = 0;
     while index < arguments.len() {
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
                 index += 1;
                 region = arguments.get(index).cloned().unwrap_or_default();
             }
+            "--json" => json = true,
             other => {
                 eprintln!("unknown argument: {other}");
                 return ExitCode::from(2);
@@ -71,23 +73,56 @@ fn main() -> ExitCode {
         }
     };
 
-    println!("profile: {}", resolution.profile);
-    for (relative, claim) in &resolution.claims {
-        println!(
-            "  {relative} <- {} v{} ({})",
-            claim.mod_id,
-            claim.mod_version,
-            &claim.sha256[..8.min(claim.sha256.len())]
-        );
+    if !json {
+        println!("profile: {}", resolution.profile);
+        for (relative, claim) in &resolution.claims {
+            println!(
+                "  {relative} <- {} v{} ({})",
+                claim.mod_id,
+                claim.mod_version,
+                &claim.sha256[..8.min(claim.sha256.len())]
+            );
+        }
+        println!("claims: {}", resolution.claims.len());
     }
-    println!("claims: {}", resolution.claims.len());
 
     if resolution.is_blocked() {
-        eprintln!("blocked:");
-        for blocker in &resolution.blockers {
-            eprintln!("  - {blocker}");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "blocked": resolution.blockers })
+            );
+        } else {
+            eprintln!("blocked:");
+            for blocker in &resolution.blockers {
+                eprintln!("  - {blocker}");
+            }
         }
         return ExitCode::from(2);
+    }
+
+    if json && command == "plan" {
+        let claims: serde_json::Map<String, serde_json::Value> = resolution
+            .claims
+            .iter()
+            .map(|(relative, claim)| {
+                (
+                    relative.clone(),
+                    serde_json::json!({
+                        "mod_id": claim.mod_id.clone(),
+                        "version": claim.mod_version.clone(),
+                        "sha256": claim.sha256.clone(),
+                    }),
+                )
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "profile": resolution.profile,
+                "claims": serde_json::Value::Object(claims),
+            })
+        );
     }
 
     if command == "apply" {
@@ -95,16 +130,23 @@ fn main() -> ExitCode {
             eprintln!("--dat is required to apply");
             return ExitCode::from(2);
         };
-        match game_running() {
-            Ok(true) => {
-                eprintln!("the game is running; close it before applying");
-                return ExitCode::FAILURE;
+        let assume_closed = std::env::var_os("UMML_ASSUME_GAME_CLOSED").is_some();
+        if assume_closed {
+            eprintln!(
+                "warning: UMML_ASSUME_GAME_CLOSED is set; the process check was skipped"
+            );
+        } else {
+            match game_running() {
+                Ok(true) => {
+                    eprintln!("the game is running; close it before applying");
+                    return ExitCode::FAILURE;
+                }
+                Err(error) => {
+                    eprintln!("could not determine whether the game is running: {error}");
+                    return ExitCode::FAILURE;
+                }
+                Ok(false) => {}
             }
-            Err(error) => {
-                eprintln!("could not determine whether the game is running: {error}");
-                return ExitCode::FAILURE;
-            }
-            Ok(false) => {}
         }
         let meta = meta.unwrap_or_else(|| default_meta(&dat));
         if !meta.is_file() {
@@ -113,13 +155,26 @@ fn main() -> ExitCode {
         }
         match apply_claims(&manager, &dat, &meta, &resolution) {
             Ok(report) => {
-                println!(
-                    "installed {}; restored {}; unchanged {}; recovered {}",
-                    report.installed,
-                    report.restored,
-                    report.unchanged,
-                    report.recovered_transactions
-                );
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "installed": report.installed,
+                            "restored": report.restored,
+                            "unchanged": report.unchanged,
+                            "recovered": report.recovered_transactions,
+                            "imported_baselines": report.imported_baselines,
+                        })
+                    );
+                } else {
+                    println!(
+                        "installed {}; restored {}; unchanged {}; recovered {}",
+                        report.installed,
+                        report.restored,
+                        report.unchanged,
+                        report.recovered_transactions
+                    );
+                }
             }
             Err(error) => {
                 eprintln!("error: {error}");
