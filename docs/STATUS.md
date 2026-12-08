@@ -110,6 +110,24 @@ this is a build task rather than a dead end: try `rusqlite` with
 Verdict: prepare is feasible in Rust, roughly **2–3 weeks** including the
 metadata cipher and the importer — no longer an unknown.
 
+## Technical choices, audited (2026-12-08)
+
+| choice | verdict | why |
+|---|---|---|
+| SQLite3MC via `sqlite3mc-src` + `cc` in `build.rs` + manual FFI | **keep** | no mature Rust wrapper exists: rusqlite's `bundled-sqlite3mc` PR is open since 2025-08 and was declined upstream; the crates.io `libsqlite3-hotbundle` bundles plain SQLite; `walletkit-sqlite` is coupled to its own on-disk format |
+| `hexkey` in the SQLite URI | **confirmed** | officially supported by SQLite3MC (`config_uri`), not an improvised trick |
+| `unityfs 0.1.4` for the AssetBundle `m_Name` | **keep** | MIT, active, and the only crate that read the real bundle; `unity-bundle` refuses anything that is not 2019.4; `unity-asset-bundle` and `unitypy-rs` do not exist |
+| the `.resS` panic | **ours to handle** | the crate's repository has zero issues (open or closed). Skip non-serialized entries and report upstream with a repro |
+| if the crate hits a limit | evaluate later | `unity-rs-core 0.6.3` and `rabex 0.3.3` (the latter documents an `AssetBundle { m_Name }` example) |
+
+Independent confirmation of the decoding algorithm: `uma-chibi-re` (MIT)
+describes an **88-byte rolling XOR**; the derived key here is exactly 88 bytes.
+Prior art for the mapping: `UmaViewer` (C#) reads the encrypted metadata the same
+way, and `umamusu-translate/docs/data-layout.md` documents asset path → hash →
+`dat/xx/HASH`. Licence caution: `uma-db-stuff` is AGPL (ideas only, no code);
+`UmaViewer` has no detected licence (ideas, not code). **No public Rust project
+reads this metadata** — this is not a reimplementation of an existing crate.
+
 ## Open questions
 
 1. **Answered (2026-12-08):** the game opened normally after the vanilla restore.
