@@ -1,0 +1,10 @@
+//! Core types for the player-side manager.
+//!
+//! The point of this crate is to make the dangerous invariants unrepresentable
+//! rather than documented: a target identity cannot be invented, a journal phase
+//! cannot be a free-form string, and a baseline cannot exist with a malformed
+//! digest. See `docs/PORT_SPEC.md` for the behaviour these types encode.
+
+pub mod baseline;
+pub mod journal;
+pub mod target;

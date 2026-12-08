@@ -1,0 +1,14 @@
+{
+  "dat_path": "{{DAT}}",
+  "manifest": {
+    "dd/recover": {
+      "existed": true,
+      "sha256": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"
+    }
+  },
+  "phase": "applying",
+  "target_id": "{{TARGET_ID}}",
+  "transaction_id": "apply-{{TARGET_ID}}-interrupted",
+  "updated_at": "2026-01-01T00:00:00+00:00",
+  "version": 2
+}

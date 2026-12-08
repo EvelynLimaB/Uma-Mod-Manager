@@ -67,6 +67,9 @@ squashfs-root/
 *.AppImage
 SHA256SUMS
 
+# Rust build output
+rust/target/
+
 # Local tool downloads and temporary extraction roots
 tools/
 downloads/
