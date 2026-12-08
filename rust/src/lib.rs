@@ -8,6 +8,7 @@
 pub mod apply;
 pub mod baseline;
 pub mod deploy;
+pub mod diagnose;
 pub mod journal;
 pub mod recovery;
 pub mod safety;

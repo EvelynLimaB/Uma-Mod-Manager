@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use umml_core::apply::{apply_empty, ApplyReport};
 use umml_core::deploy;
+use umml_core::diagnose;
 use umml_core::safety::{normalize_relative_path, path_under, sha256_file};
 use umml_core::scope::DeploymentScope;
 use umml_core::target::TargetId;
@@ -94,18 +95,24 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
         .collect();
     materialize(&fixture.join("input/manager"), &manager, &values, &escaped)?;
 
+    let expected_diagnosis = read_optional_json(&fixture.join("expect/diagnosis.json"))?;
+    let known_targets: Vec<String> = if fixture.join("input/known-targets.json").is_file() {
+        let value = read_json(&fixture.join("input/known-targets.json"))?;
+        serde_json::from_value(value)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+    } else {
+        Vec::new()
+    };
+
+    let mut failures: Vec<String> = Vec::new();
+
     let outcome: Result<(), String> = match operation.as_str() {
         "engine_apply" => match apply_empty(&manager, &dat) {
             Ok(report) => {
-                let mut failures = Vec::new();
                 if let Some(expected) = &expected_result {
                     compare_result(expected, &report, &mut failures);
                 }
-                if failures.is_empty() {
-                    Ok(())
-                } else {
-                    return finish(&work, failures);
-                }
+                Ok(())
             }
             Err(error) => Err(error.to_string()),
         },
@@ -125,10 +132,21 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
                 Err(error) => Err(error.to_string()),
             }
         }
+        "diagnose" => {
+            let index = diagnose::KnownTargets::new(known_targets);
+            match diagnose::diagnose(&manager, &index) {
+                Ok(report) => {
+                    if let Some(expected) = &expected_diagnosis {
+                        compare_diagnosis(expected, &report, &mut failures);
+                    }
+                    Ok(())
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        }
         other => Err(format!("unsupported operation {other:?}")),
     };
 
-    let mut failures = Vec::new();
     match (&expected_error, outcome) {
         (Some(expected), Err(message)) => {
             let needle = expected.get("contains").and_then(Value::as_str).unwrap_or("");
@@ -163,8 +181,7 @@ fn finish(work: &Path, failures: Vec<String>) -> io::Result<Vec<String>> {
     Ok(failures)
 }
 
-fn compare_result(expected: &Value, report: &ApplyReport, failures: &mut Vec<String>) {
-    let Some(map) = expected.get("result").and_then(Value::as_object) else {
+fn compare_result(expected: &Value, report: &ApplyReport, failures: &mut Vec<String>) {    let Some(map) = expected.get("result").and_then(Value::as_object) else {
         failures.push("expect/result.json has no result object".to_string());
         return;
     };
@@ -183,6 +200,50 @@ fn compare_result(expected: &Value, report: &ApplyReport, failures: &mut Vec<Str
         };
         if actual != expected_number {
             failures.push(format!("{field}: expected {expected_number}, got {actual}"));
+        }
+    }
+}
+
+fn compare_diagnosis(
+    expected: &Value,
+    report: &[diagnose::FileDiagnosis],
+    failures: &mut Vec<String>,
+) {
+    let Some(map) = expected.as_object() else {
+        failures.push("expect/diagnosis.json is not an object".to_string());
+        return;
+    };
+    for (relative, fields) in map {
+        let Some(fields) = fields.as_object() else {
+            continue;
+        };
+        let Some(found) = report.iter().find(|item| &item.relative == relative) else {
+            failures.push(format!("missing diagnosis for {relative}"));
+            continue;
+        };
+        if let Some(wanted) = fields.get("owner").and_then(Value::as_str) {
+            if found.owner != wanted {
+                failures.push(format!(
+                    "owner for {relative}: expected {wanted:?}, got {:?}",
+                    found.owner
+                ));
+            }
+        }
+        if let Some(wanted) = fields.get("mod_version").and_then(Value::as_str) {
+            if found.mod_version != wanted {
+                failures.push(format!(
+                    "mod_version for {relative}: expected {wanted:?}, got {:?}",
+                    found.mod_version
+                ));
+            }
+        }
+        if let Some(wanted) = fields.get("target").and_then(Value::as_str) {
+            if found.target.as_str() != wanted {
+                failures.push(format!(
+                    "target for {relative}: expected {wanted:?}, got {:?}",
+                    found.target.as_str()
+                ));
+            }
         }
     }
 }

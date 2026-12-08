@@ -1,0 +1,15 @@
+{
+  "dat_path": "{{DAT}}",
+  "files": {
+    "dd/recover": {
+      "owner": "sukumizu-costume",
+      "profile": "Global Main",
+      "sha256": "33a5656c3e8d2102c41aa442e4213de8d8bb4d5906cb0c79436b33ba7245f19a",
+      "version": "1.2"
+    }
+  },
+  "target_id": "{{TARGET_ID}}",
+  "transaction_id": "apply-{{TARGET_ID}}-committed",
+  "updated_at": "2026-01-01T00:00:00+00:00",
+  "version": 2
+}

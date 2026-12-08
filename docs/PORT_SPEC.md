@@ -165,7 +165,8 @@ corpus fails on a machine with the game open.
 ## 11. CLI surface
 
 Commands required: `import <path>`, `prepare`, `profile <name> [mods…]`,
-`plan <profile>`, `apply <profile> --dat <path>`, `restore`, `doctor`, `list`.
+`plan <profile>`, `apply <profile> --dat <path>`, `restore`, `diagnose`,
+`doctor`, `list`.
 
 Exit codes: `0` success, `1` unexpected error, `2` a handled store error.
 Messages are part of the contract only where a fixture freezes them.
@@ -186,7 +187,47 @@ Messages are part of the contract only where a fixture freezes them.
 Feature parity with Hachimi (that is a loader, not a manager) · translation/hook
 work · the legacy UMML Studio · daemon-mode extractor integration.
 
-## 14. Open questions
+## 14. Compatibility, diagnosis and blame
+
+Two questions, different guarantees.
+
+**Attribution is exact.** `active.json` records, per managed path, the owning mod,
+its version, the installed digest and the profile that applied it; the journal
+records when. "Who owns this file" is a lookup, never a guess.
+
+**Detection of an incompatible mod is partial.** Three signals, cheapest first:
+
+1. Fingerprint drift: the mod was prepared against a metadata fingerprint that is
+   not the current one. Already recorded, cheap, and only a candidate.
+2. Orphaned target: a path the mod replaces no longer exists in the current
+   metadata database. This is proof that the game changed its layout, and it
+   needs one query against the table preparation already reads.
+3. Bundle self-check: compare asset names and types inside the mod bundle with
+   the vanilla bundle of the same version. Expensive, requires Unity parsing, and
+   deferred until 1 and 2 are shown insufficient.
+
+Visual correctness is not knowable from the manager. That is what structured
+reports are for, and the report must carry the blame data to be actionable.
+
+**Manifest declaration.** A package may declare the game version it was built
+against (`compatibility: { metadata_fingerprint: "..." }`). When present the
+comparison is exact. When absent the manager reports "compatibility not
+declared" and accuses nobody: a historical mod is not malicious for being
+unsigned.
+
+**Triage.** Orphaned target means the game changed. Target present but declared
+version stale means the author has not updated. Everything consistent yet the
+asset looks wrong means a manager bug that a fixture should have caught.
+
+**`diagnose` operation.** Read-only, and it must never write to the game. Per
+managed path it reports owner, mod version, installed digest, prepared-against
+fingerprint, current fingerprint, orphan status and the last apply timestamp.
+
+The target-existence check is injected rather than hard-wired, so the logic is
+testable without a metadata database; the production implementation reads the
+metadata table through the same path preparation uses.
+
+## 15. Open questions
 
 - Where the Python build must remain the oracle after it stops being maintained.
 - Whether RAR support is legally acceptable for redistribution.
