@@ -95,6 +95,17 @@ fn main() -> ExitCode {
             eprintln!("--dat is required to apply");
             return ExitCode::from(2);
         };
+        match game_running() {
+            Ok(true) => {
+                eprintln!("the game is running; close it before applying");
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!("could not determine whether the game is running: {error}");
+                return ExitCode::FAILURE;
+            }
+            Ok(false) => {}
+        }
         let meta = meta.unwrap_or_else(|| default_meta(&dat));
         if !meta.is_file() {
             eprintln!("metadata database not found: {}", meta.display());
@@ -123,4 +134,23 @@ fn main() -> ExitCode {
 /// The game keeps `meta` beside `dat` under `Persistent`.
 fn default_meta(dat: &Path) -> PathBuf {
     dat.parent().map(|parent| parent.join("meta")).unwrap_or_else(|| PathBuf::from("meta"))
+}
+
+/// Refuse to write while the game is running, and refuse to guess.
+///
+/// This is the stopgap for the CLI; the engine itself takes the check as a
+/// parameter so tests never depend on the machine.
+fn game_running() -> Result<bool, String> {
+    if std::env::consts::OS != "windows" {
+        return Ok(false);
+    }
+    let output = std::process::Command::new("tasklist")
+        .args(["/FO", "CSV", "/NH"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("tasklist exited with {}", output.status));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    Ok(text.contains("umamusume"))
 }
