@@ -90,6 +90,11 @@ class ModRecord:
     load_after: list[str] = field(default_factory=list)
     load_before: list[str] = field(default_factory=list)
     compatibility_notes: str = ""
+    # Game version this package declares it was built against, as
+    # {"metadata_fingerprint": "..."}. Optional; the manager refuses a declared
+    # mismatch instead of installing blindly. An undeclared package is not
+    # accused.
+    compatibility: dict[str, str] = field(default_factory=dict)
     prepared_against: str = ""
     prepared_at: str = ""
 
@@ -148,6 +153,7 @@ class ModRecord:
             load_after=policy.load_after,
             load_before=policy.load_before,
             compatibility_notes=policy.compatibility_notes,
+            compatibility=_compatibility(data.get("compatibility")),
             prepared_against=str(data.get("prepared_against", "")),
             prepared_at=str(data.get("prepared_at", "")),
         )
@@ -220,6 +226,16 @@ def _string_list(value: object) -> list[str]:
 
 def _mapping(value: object) -> dict[Any, Any]:
     return dict(value) if isinstance(value, dict) else {}
+
+
+def _compatibility(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, str] = {}
+    for key, item in value.items():
+        if isinstance(item, str) and item.strip():
+            result[str(key)] = item.strip()
+    return result
 
 
 def _payload_mapping(value: object) -> dict[str, dict[str, str]]:

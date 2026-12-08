@@ -1,0 +1,12 @@
+{
+  "profiles": [
+    {
+      "enabled": [
+        "m1"
+      ],
+      "name": "On",
+      "region": "global"
+    }
+  ],
+  "version": 2
+}

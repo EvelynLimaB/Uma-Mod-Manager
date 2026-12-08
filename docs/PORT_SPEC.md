@@ -216,9 +216,10 @@ reports are for, and the report must carry the blame data to be actionable.
 
 **Manifest declaration.** A package may declare the game version it was built
 against (`compatibility: { metadata_fingerprint: "..." }`). When present the
-comparison is exact. When absent the manager reports "compatibility not
-declared" and accuses nobody: a historical mod is not malicious for being
-unsigned.
+comparison is exact and enforced at apply time: a package whose declared
+fingerprint differs from the installed game is refused before any write. When
+absent the manager reports "compatibility not declared" and accuses nobody: a
+historical mod is not malicious for being unsigned.
 
 **Triage.** Orphaned target means the game changed. Target present but declared
 version stale means the author has not updated. Everything consistent yet the

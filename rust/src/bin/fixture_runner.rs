@@ -16,7 +16,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use umml_core::apply::{apply_empty, ApplyReport};
+use umml_core::apply::{apply_claims, apply_empty, ApplyReport};
+use umml_core::claims;
 use umml_core::deploy;
 use umml_core::diagnose;
 use umml_core::safety::{normalize_relative_path, path_under, sha256_file};
@@ -88,12 +89,24 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
     let values = vec![
         ("{{DAT}}".to_string(), canonical(&dat)),
         ("{{TARGET_ID}}".to_string(), target.as_str().to_string()),
+        (
+            "{{PREPARED}}".to_string(),
+            work.join("prepared").to_string_lossy().into_owned(),
+        ),
     ];
     let escaped: Vec<(String, String)> = values
         .iter()
         .map(|(key, value)| (key.clone(), escape_json(value)))
         .collect();
     materialize(&fixture.join("input/manager"), &manager, &values, &escaped)?;
+    if fixture.join("input/prepared").is_dir() {
+        materialize(
+            &fixture.join("input/prepared"),
+            &work.join("prepared"),
+            &values,
+            &escaped,
+        )?;
+    }
 
     let expected_diagnosis = read_optional_json(&fixture.join("expect/diagnosis.json"))?;
     let known_targets: Vec<String> = if fixture.join("input/known-targets.json").is_file() {
@@ -107,7 +120,7 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
     let mut failures: Vec<String> = Vec::new();
 
     let outcome: Result<(), String> = match operation.as_str() {
-        "engine_apply" => match apply_empty(&manager, &dat) {
+        "engine_apply_empty" => match apply_empty(&manager, &dat) {
             Ok(report) => {
                 if let Some(expected) = &expected_result {
                     compare_result(expected, &report, &mut failures);
@@ -116,6 +129,31 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
             }
             Err(error) => Err(error.to_string()),
         },
+        "engine_apply" => {
+            let profile = command
+                .get("profile")
+                .and_then(Value::as_str)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing profile"))?;
+            let result = match claims::resolve(
+                &manager,
+                profile,
+                command.get("region").and_then(Value::as_str).unwrap_or(""),
+            ) {
+                Ok(resolution) => apply_claims(&manager, &dat, &work.join("meta"), &resolution),
+                Err(error) => {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+                }
+            };
+            match result {
+                Ok(report) => {
+                    if let Some(expected) = &expected_result {
+                        compare_result(expected, &report, &mut failures);
+                    }
+                    Ok(())
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        }
         "restore_baseline" => {
             let relative = command
                 .get("relative")

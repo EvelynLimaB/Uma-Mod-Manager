@@ -1,0 +1,20 @@
+{
+  "mods": [
+    {
+      "compatibility": {
+        "metadata_fingerprint": "7fe6eec9664550c60ebe4b1d58e95291d3c84832747fc448d745649e08b13c11"
+      },
+      "files": {
+        "dd/recover": "16380fd7a9bbe437c2b98d6c93723bab1954f7501439891b4cbe6c8181143fdd"
+      },
+      "id": "m1",
+      "name": "Built for the previous build",
+      "prepared_path": "{{PREPARED}}",
+      "regions": [
+        "global"
+      ],
+      "version": "1"
+    }
+  ],
+  "version": 2
+}

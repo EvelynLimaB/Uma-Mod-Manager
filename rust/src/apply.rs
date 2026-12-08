@@ -344,6 +344,22 @@ pub fn apply_claims(
 
     let scope = crate::scope::DeploymentScope::current(dat, metadata)?;
     let target = scope.target().clone();
+
+    // A package that declares which game version it was built for is checked
+    // before anything is written. Undeclared packages are not accused.
+    for claim in resolution.claims.values() {
+        if let Some(declared) = claim.declared_fingerprint.as_deref() {
+            let current = scope.metadata().as_str();
+            if !declared.eq_ignore_ascii_case(current) {
+                return Err(ApplyError::Blocked(format!(
+                    "{} was built for game version {} but the installed game is {}; the mod was built for another version",
+                    claim.mod_id,
+                    &declared[..12.min(declared.len())],
+                    &current[..12.min(current.len())]
+                )));
+            }
+        }
+    }
     let transactions = manager.join("transactions");
     let state = manager.join("active.json");
     let baseline = manager.join("baseline");

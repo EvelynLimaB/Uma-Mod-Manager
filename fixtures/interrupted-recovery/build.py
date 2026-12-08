@@ -78,7 +78,7 @@ put(
     "command.json",
     json.dumps(
         {
-            "operation": "engine_apply",
+            "operation": "engine_apply_empty",
             "profile": "Off",
             "process_check": "injected",
         },

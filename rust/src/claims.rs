@@ -19,6 +19,12 @@ struct Registry {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct Compatibility {
+    #[serde(default)]
+    pub metadata_fingerprint: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct Record {
     pub id: String,
     #[serde(default)]
@@ -33,6 +39,9 @@ pub struct Record {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub package_type: String,
+    /// Optional declaration of the game version this package was built against.
+    #[serde(default)]
+    pub compatibility: Option<Compatibility>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,6 +67,8 @@ pub struct Claim {
     pub mod_version: String,
     pub sha256: String,
     pub source: PathBuf,
+    /// The game version the package declares it was built for, if any.
+    pub declared_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -192,6 +203,11 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
                     continue;
                 }
             };
+            let declared = record
+                .compatibility
+                .as_ref()
+                .map(|item| item.metadata_fingerprint.trim().to_lowercase())
+                .filter(|value| !value.is_empty());
             resolution.claims.insert(
                 normalized.clone(),
                 Claim {
@@ -199,6 +215,7 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
                     mod_version: record.version.clone(),
                     sha256: sha.to_lowercase(),
                     source: PathBuf::from(&record.prepared_path).join(&normalized),
+                    declared_fingerprint: declared,
                 },
             );
         }

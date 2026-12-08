@@ -1,5 +1,5 @@
 {
-  "operation": "engine_apply",
+  "operation": "engine_apply_empty",
   "process_check": "injected",
   "profile": "Off"
 }
