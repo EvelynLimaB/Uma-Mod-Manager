@@ -1,8 +1,9 @@
-"""Materialise the stale-baseline fixture.
+"""Materialise the undo-after-metadata-drift fixture.
 
-Scenario: a mod was installed under metadata v1, then the game updated. The live
-asset is the new vanilla, and the stored baseline is from v1. Restoring it would
-silently downgrade the asset, so the manager must refuse.
+Scenario taken from a real incident: a mod was installed, then the game rewrote
+its metadata on launch (which it does without a patch). The installed file is
+still ours, so undoing must work — a restore gated on the metadata fingerprint
+would leave the user with a broken game and no way back.
 
     python fixtures/stale-baseline/build.py
 """
@@ -16,9 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 BEFORE = "before-apply"
-NEW_VANILLA = "new-vanilla-after-patch"
+INSTALLED = "bytes-installed-by-the-mod"
 OLD_META = "meta-v1"
-NEW_META = "meta-v2-after-patch"
+NEW_META = "meta-v2-after-launch"
 
 
 def put(relative: str, payload: str) -> None:
@@ -31,7 +32,8 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-put("input/game/Persistent/dat/dd/recover", NEW_VANILLA)
+# The game still holds the bytes the manager installed.
+put("input/game/Persistent/dat/dd/recover", INSTALLED)
 put("input/manager/baseline/dd/recover", BEFORE)
 
 put(
@@ -65,21 +67,28 @@ put(
     + "\n",
 )
 
-# The installed game now ships different metadata.
+# The game rewrote its metadata when it started.
 put("meta", NEW_META)
 
 put(
     "command.json",
     json.dumps(
-        {"operation": "restore_baseline", "relative": "dd/recover"},
+        {
+            "operation": "restore_baseline",
+            "relative": "dd/recover",
+            "expected_installed": sha(INSTALLED),
+        },
         indent=2,
         sort_keys=True,
     )
     + "\n",
 )
 
-put("expect/error.json", json.dumps({"contains": "different game version"}, indent=2) + "\n")
-put("expect/tree.json", json.dumps({"dd/recover": sha(NEW_VANILLA)}, indent=2, sort_keys=True) + "\n")
+put("expect/tree.json", json.dumps({"dd/recover": sha(BEFORE)}, indent=2, sort_keys=True) + "\n")
 put("expect/state.json", "{}\n")
+
+stale_error = ROOT / "expect" / "error.json"
+if stale_error.exists():
+    stale_error.unlink()
 
 print(f"fixture written under {ROOT}")

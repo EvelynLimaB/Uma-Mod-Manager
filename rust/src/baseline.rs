@@ -132,6 +132,25 @@ impl Baseline {
         }
         Ok(VerifiedBaseline { baseline: self })
     }
+
+    /// Undo path: a restore only needs the baseline to belong to this
+    /// installation. The game version is deliberately not a gate here — refusing
+    /// to undo a broken install because `meta` changed is the worst failure
+    /// mode. Whether the file is still ours is checked by the caller.
+    pub fn verify_target(
+        &self,
+        target: &crate::target::TargetId,
+    ) -> Result<VerifiedBaseline<'_>, StaleBaseline> {
+        if self.scope.target() != target {
+            return Err(StaleBaseline {
+                captured_target: self.scope.target().to_string(),
+                captured_metadata: self.scope.metadata().to_string(),
+                live_target: target.to_string(),
+                live_metadata: self.scope.metadata().to_string(),
+            });
+        }
+        Ok(VerifiedBaseline { baseline: self })
+    }
 }
 
 impl<'a> VerifiedBaseline<'a> {

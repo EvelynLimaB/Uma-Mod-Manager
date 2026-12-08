@@ -459,8 +459,11 @@ pub fn apply_claims(
                 );
             }
             None => {
-                if active.contains_key(relative) || baseline_exists(manager, relative)? {
-                    crate::deploy::restore(manager, &scope, relative, &path)?;
+                if let Some(installed) = active.get(relative) {
+                    crate::deploy::restore(manager, &target, relative, &path, Some(installed))?;
+                    restored += 1;
+                } else if baseline_exists(manager, relative)? {
+                    crate::deploy::restore(manager, &target, relative, &path, None)?;
                     restored += 1;
                 }
             }

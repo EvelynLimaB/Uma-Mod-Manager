@@ -1,0 +1,5 @@
+{
+  "expected_installed": "9bc93726ba4340ab38cd58db7369eea065551fb525ba5f939879aa570f0eb15d",
+  "operation": "restore_baseline",
+  "relative": "dd/recover"
+}

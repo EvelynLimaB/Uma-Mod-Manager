@@ -123,17 +123,22 @@ A baseline is captured from the live target, its digest recorded, and verified
 before every use. If the live file already matches the mod and no baseline
 exists, the manager must **refuse to adopt it** as vanilla.
 
-A baseline is scoped to `(target_id, metadata_fingerprint)` — the installation
-**and** the game version. Restore is only reachable through a value that proves
-the scopes match, so a baseline captured before a game update cannot be applied
-after it. Refreshing a baseline after a verified update is an explicit
-operation, never a silent overwrite.
+A baseline is scoped to `(target_id, metadata_fingerprint)` so the manager can
+say which installation and which game version it came from. That scope is used
+for diagnosis and for prepared-data staleness, and `Baseline::verify` still
+returns `VerifiedBaseline` for paths that require a full match.
 
-Consequences for the port: `DeploymentScope` reads both facts from disk and is
-the only constructor; `Baseline::verify` returns `VerifiedBaseline`; `restore`
-accepts nothing else. The type system guarantees the check was not skipped; the
-fixtures still prove the check rejects what it should. Neither replaces the
-other.
+**Undo is gated on ownership, not on version.** A restore is allowed when the
+file on disk is the file the manager installed (`active.json` records its
+digest) and the baseline belongs to this installation (`target_id`). The
+metadata fingerprint is deliberately not consulted: the game rewrites `meta` on
+launch, and refusing to undo a broken install because of that is the worst
+failure mode — observed in the field, not hypothesised.
+
+`fixtures/stale-baseline` covers the drift case (undo succeeds);
+`fixtures/externally-changed` covers the refusal (the live file is not ours).
+The type system guarantees the check was not skipped; the fixtures prove it
+rejects what it should. Neither replaces the other.
 
 ## 8. External change protection
 

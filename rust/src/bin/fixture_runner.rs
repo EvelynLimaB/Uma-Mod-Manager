@@ -123,12 +123,24 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing relative"))?
                 .to_string();
             match DeploymentScope::current(&dat, &meta) {
-                Ok(scope) => match path_under(&dat, &relative) {
-                    Ok(path) => deploy::restore(&manager, &scope, &relative, &path)
+                Ok(scope) => {
+                    let installed = command
+                        .get("expected_installed")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    match path_under(&dat, &relative) {
+                        Ok(path) => deploy::restore(
+                            &manager,
+                            scope.target(),
+                            &relative,
+                            &path,
+                            installed.as_deref(),
+                        )
                         .map(|_| ())
                         .map_err(|error| error.to_string()),
-                    Err(error) => Err(error.to_string()),
-                },
+                        Err(error) => Err(error.to_string()),
+                    }
+                }
                 Err(error) => Err(error.to_string()),
             }
         }

@@ -46,6 +46,13 @@ pub enum DeployError {
     InvalidDocument(String),
     /// No payload and no missing-marker for this path.
     MissingBaseline(String),
+    /// The file on disk is not what the manager installed, so undoing would
+    /// overwrite something else.
+    ChangedOutside {
+        relative: String,
+        expected: String,
+        found: String,
+    },
 }
 
 impl fmt::Display for DeployError {
@@ -60,6 +67,10 @@ impl fmt::Display for DeployError {
             Self::MissingBaseline(relative) => {
                 write!(formatter, "no vanilla baseline exists for {relative}")
             }
+            Self::ChangedOutside { relative, expected, found } => write!(
+                formatter,
+                "{relative} changed outside the manager: expected the installed {expected}, found {found}"
+            ),
         }
     }
 }
@@ -163,9 +174,10 @@ pub fn capture(
 /// version. The scope check happens before any byte is written.
 pub fn restore(
     manager: &Path,
-    live: &DeploymentScope,
+    target_scope: &TargetId,
     relative: &str,
-    target: &Path,
+    live_file: &Path,
+    installed_sha: Option<&str>,
 ) -> Result<BaselineOutcome, DeployError> {
     let baseline = paths(manager, relative)?;
 
@@ -173,23 +185,37 @@ pub fn restore(
         let text = fs::read_to_string(&baseline.digest)
             .map_err(|_| DeployError::MissingBaseline(relative.to_string()))?;
         let document: BaselineDocument = serde_json::from_str(&text)?;
+        if let Some(expected) = installed_sha {
+            let found = if live_file.is_file() {
+                Some(sha256_file(live_file)?)
+            } else {
+                None
+            };
+            if found.as_deref() != Some(expected) {
+                return Err(DeployError::ChangedOutside {
+                    relative: relative.to_string(),
+                    expected: expected.to_string(),
+                    found: found.unwrap_or_else(|| "absent".to_string()),
+                });
+            }
+        }
         let captured =
             DeploymentScope::from_stored(document.target_id, document.metadata_fingerprint);
         let stored = Baseline::capture(captured, document.sha256, baseline.payload);
-        let verified = stored.verify(live)?;
-        restore_verified(verified, target)?;
+        let verified = stored.verify_target(target_scope)?;
+        restore_verified(verified, live_file)?;
         return Ok(BaselineOutcome::Restored);
     }
 
     if baseline.marker.is_file() {
-        if target.exists() {
-            if !target.is_file() {
+        if live_file.exists() {
+            if !live_file.is_file() {
                 return Err(DeployError::InvalidDocument(format!(
                     "cannot remove a non-file managed target: {}",
-                    target.display()
+                    live_file.display()
                 )));
             }
-            fs::remove_file(target)?;
+            fs::remove_file(live_file)?;
         }
         return Ok(BaselineOutcome::Removed);
     }
@@ -273,14 +299,15 @@ mod tests {
 
         fs::write(&target, b"modified").expect("mod");
         assert_eq!(
-            restore(&layout.manager, &scope, "dd/recover", &target).expect("restore"),
+            restore(&layout.manager, scope.target(), "dd/recover", &target, None)
+                .expect("restore"),
             BaselineOutcome::Restored
         );
         assert_eq!(fs::read(&target).expect("read"), b"vanilla");
     }
 
     #[test]
-    fn refuses_to_restore_after_the_game_updates() {
+    fn refuses_to_restore_a_file_the_game_changed() {
         let layout = Layout::new("stale", b"meta-v1");
         let captured = layout.scope();
         let target = layout.dat.join("dd").join("recover");
@@ -288,17 +315,55 @@ mod tests {
         fs::write(&target, b"vanilla").expect("target");
         capture(&layout.manager, &captured, "dd/recover", &target).expect("capture");
 
-        fs::write(&layout.meta, b"meta-v2-after-patch").expect("patch");
+        // We installed these bytes; the game then replaced the file with a new
+        // vanilla. Undoing here would overwrite something we do not own.
+        fs::write(&target, b"mod-bytes-we-installed").expect("install");
+        let installed = sha256_file(&target).expect("hash of what we installed");
         fs::write(&target, b"new-vanilla-after-patch").expect("patch the asset");
-        let live = layout.scope();
 
-        let error = restore(&layout.manager, &live, "dd/recover", &target).expect_err("must refuse");
-        assert!(error.to_string().contains("different game version"), "got {error}");
+        let error = restore(
+            &layout.manager,
+            captured.target(),
+            "dd/recover",
+            &target,
+            Some(&installed),
+        )
+        .expect_err("must refuse");
+        assert!(error.to_string().contains("changed outside the manager"), "got {error}");
         assert_eq!(
             fs::read(&target).expect("read"),
             b"new-vanilla-after-patch",
             "a refused restore must not touch the file"
         );
+    }
+
+    #[test]
+    fn undo_still_works_after_the_metadata_changes() {
+        let layout = Layout::new("undo-after-meta", b"meta-v1");
+        let captured = layout.scope();
+        let target = layout.dat.join("dd").join("recover");
+        fs::create_dir_all(target.parent().expect("parent")).expect("dir");
+        fs::write(&target, b"vanilla").expect("target");
+        capture(&layout.manager, &captured, "dd/recover", &target).expect("capture");
+
+        fs::write(&target, b"mod-bytes").expect("install");
+        let installed = sha256_file(&target).expect("hash");
+
+        // The game rewrites `meta` on launch; that must not block an undo.
+        fs::write(&layout.meta, b"meta-v2-after-launch").expect("meta drift");
+
+        assert_eq!(
+            restore(
+                &layout.manager,
+                captured.target(),
+                "dd/recover",
+                &target,
+                Some(&installed)
+            )
+            .expect("undo must not be gated on the metadata fingerprint"),
+            BaselineOutcome::Restored
+        );
+        assert_eq!(fs::read(&target).expect("read"), b"vanilla");
     }
 
     #[test]
@@ -314,7 +379,8 @@ mod tests {
         let legacy = json!({"version": 1, "sha256": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"});
         fs::write(payload.with_file_name("recover.umml-sha256"), legacy.to_string()).expect("digest");
 
-        let error = restore(&layout.manager, &layout.scope(), "dd/recover", &target)
+        let scope = layout.scope();
+        let error = restore(&layout.manager, scope.target(), "dd/recover", &target, None)
             .expect_err("must refuse a legacy baseline");
         assert!(matches!(error, DeployError::InvalidDocument(_)), "got {error}");
     }
@@ -330,7 +396,8 @@ mod tests {
         fs::write(&target, b"created-by-mod").expect("mod");
 
         assert_eq!(
-            restore(&layout.manager, &scope, "dd/recover", &target).expect("restore"),
+            restore(&layout.manager, scope.target(), "dd/recover", &target, None)
+                .expect("restore"),
             BaselineOutcome::Removed
         );
         assert!(!target.exists());

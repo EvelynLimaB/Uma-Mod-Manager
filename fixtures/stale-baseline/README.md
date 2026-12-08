@@ -1,25 +1,28 @@
-# Fixture: stale-baseline
+# Fixture: stale-baseline (undo after metadata drift)
 
-Freezes the rule that a vanilla baseline is scoped to the installation **and the
-game version**. The fixture reproduces the exact moment that used to be
-dangerous: a mod was installed under metadata v1, the game updated, and the live
-asset is now the new vanilla.
+Taken from a real incident. A mod was installed, then the game rewrote its
+metadata on launch — which it does without any patch. The manager's undo must
+still work: a restore gated on the metadata fingerprint leaves the user with a
+broken game and no way back.
 
 ## What is asserted
 
 | assertion | value |
 |---|---|
-| the restore operation | **fails** with an error containing `different game version` |
-| `dd/recover` after the run | unchanged (`new-vanilla-after-patch`) |
+| the restore | **succeeds** |
+| `dd/recover` after the run | the vanilla bytes captured before installing |
+| the ownership check | the live file still matches `expected_installed` |
 
-The second row matters as much as the first: a refused restore must not write
-anything. Silently copying the old vanilla over the new game is the failure this
-fixture exists to prevent.
+## The rule this encodes
 
-## Why the type system is not enough on its own
+> Undo is gated on **ownership**, not on version.
 
-`Baseline::verify` makes the stale path unreachable from code, but a type cannot
-prove that the *check itself* recognises a patched game. Only a fixture can.
+A restore is allowed when the file on disk is the file the manager installed
+(`active.json` records its digest) and the baseline belongs to this installation
+(`target_id`). The metadata fingerprint is not consulted: it changes on its own.
+
+The refusal case lives in `fixtures/externally-changed`: same setup, but the live
+file is not ours, so undoing would overwrite something else.
 
 ## Running
 
