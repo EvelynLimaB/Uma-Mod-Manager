@@ -91,12 +91,24 @@ Findings from the real bundle and metadata:
 | is the mod's asset name in the metadata? | **no** — the bundle must be parsed to learn the names that map |
 | can Rust read the metadata? | only a decrypted copy; the original is encrypted (key is public in `UMML_core.py:395`) |
 
-Prepare is therefore: parse the Unity bundle → look up `a` → XOR-decode → write.
-It is a **2–4 week subsystem**, with two unknowns worth one day each:
+Prepare is: parse the bundle → read the AssetBundle `m_Name` → strip the
+extension → look up `meta.a.n` → `(h, e)` → XOR-decode from byte 256 → write to
+`h[0:2]/h`.
 
-- **Spike A:** a Rust crate reads this real bundle and lists the internal names.
-- **Spike B:** `rusqlite` opens the encrypted `meta` (SQLCipher/SQLite3MC), or a
-  C shim is required.
+**Spike A: passed.** `unityfs 0.1.4` reads the real bundle and returns the
+AssetBundle name
+`sourceresources/3d/chara/head/chr1017_00/materials/mtl_chr1017_00_hair.a`. Its
+stem maps to target `3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI` in `meta.a`. Applying the
+XOR with the metadata key reproduced the reference prepared file **byte for
+byte** (`sha256 cd5a056c4e455803…`). The crate panics on `.resS` entries, so
+non-serialized entries must be skipped.
+
+**Spike B: open.** `meta` is encrypted. `sqlite3mc-src` exists on crates.io, so
+this is a build task rather than a dead end: try `rusqlite` with
+`bundled-sqlcipher` first, otherwise link the sqlite3mc amalgamation.
+
+Verdict: prepare is feasible in Rust, roughly **2–3 weeks** including the
+metadata cipher and the importer — no longer an unknown.
 
 ## Open questions
 
