@@ -10,4 +10,5 @@ pub mod baseline;
 pub mod journal;
 pub mod recovery;
 pub mod safety;
+pub mod scope;
 pub mod target;

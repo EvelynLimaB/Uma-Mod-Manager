@@ -119,10 +119,21 @@ snapshotting -> applying -> committed
 
 ## 7. Vanilla baselines
 
-A baseline is captured from the live target, its digest recorded in a sibling
-marker, and verified before every use. If the live file already matches the mod
-and no baseline exists, the manager must **refuse to adopt it** as vanilla.
-Baselines are target-bound and never refreshed from modded state.
+A baseline is captured from the live target, its digest recorded, and verified
+before every use. If the live file already matches the mod and no baseline
+exists, the manager must **refuse to adopt it** as vanilla.
+
+A baseline is scoped to `(target_id, metadata_fingerprint)` — the installation
+**and** the game version. Restore is only reachable through a value that proves
+the scopes match, so a baseline captured before a game update cannot be applied
+after it. Refreshing a baseline after a verified update is an explicit
+operation, never a silent overwrite.
+
+Consequences for the port: `DeploymentScope` reads both facts from disk and is
+the only constructor; `Baseline::verify` returns `VerifiedBaseline`; `restore`
+accepts nothing else. The type system guarantees the check was not skipped; the
+fixtures still prove the check rejects what it should. Neither replaces the
+other.
 
 ## 8. External change protection
 
