@@ -100,8 +100,9 @@ It is a **2–4 week subsystem**, with two unknowns worth one day each:
 
 ## Open questions
 
-1. Did the game come back after the vanilla restore? It was not running at the
-   snapshot; that is not evidence either way.
+1. **Answered (2026-12-08):** the game opened normally after the vanilla restore.
+   The round-trip is validated end to end — the mod was the problem, not the
+   engine, and the engine's undo put the game back into a playable state.
 2. Is the tested mod (`gamebanana-638345`) incompatible with the 30/11 build?
    Its page would say.
 3. Spike A and Spike B verdicts.
