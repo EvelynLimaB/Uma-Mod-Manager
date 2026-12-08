@@ -1,0 +1,239 @@
+//! Path and file primitives the deployment engine relies on.
+//!
+//! Every rule here exists because the alternative is writing outside the game
+//! directory or leaving a half-written file behind. See `docs/PORT_SPEC.md` §5.
+
+use sha2::{Digest, Sha256};
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafetyError {
+    /// Absolute path supplied where a relative one is required.
+    Absolute,
+    /// `.` or `..` segment: the classic way out of the root.
+    Traversal,
+    /// Empty segment, usually from `//` or a trailing separator.
+    EmptySegment,
+    /// NUL byte: rejected rather than passed to the filesystem.
+    Nul,
+    /// `C:` or any other drive prefix.
+    DrivePrefix,
+    /// The source of a copy is not a regular file.
+    NotAFile,
+    /// A target path has no parent directory.
+    NoParent,
+}
+
+impl fmt::Display for SafetyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            Self::Absolute => "path must be relative",
+            Self::Traversal => "path may not contain '.' or '..' segments",
+            Self::EmptySegment => "path contains an empty segment",
+            Self::Nul => "path contains a NUL byte",
+            Self::DrivePrefix => "path may not contain a drive prefix",
+            Self::NotAFile => "source is not a regular file",
+            Self::NoParent => "target has no parent directory",
+        };
+        formatter.write_str(text)
+    }
+}
+
+impl std::error::Error for SafetyError {}
+
+/// Normalise a manifest-relative path to POSIX form, rejecting anything that
+/// could escape the game directory.
+pub fn normalize_relative_path(raw: &str) -> Result<String, SafetyError> {
+    if raw.contains('\0') {
+        return Err(SafetyError::Nul);
+    }
+    let text = raw.replace('\\', "/");
+    if text.starts_with('/') {
+        return Err(SafetyError::Absolute);
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' {
+        return Err(SafetyError::DrivePrefix);
+    }
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in text.split('/') {
+        if segment.is_empty() {
+            return Err(SafetyError::EmptySegment);
+        }
+        if segment == "." || segment == ".." {
+            return Err(SafetyError::Traversal);
+        }
+        segments.push(segment);
+    }
+    if segments.is_empty() {
+        return Err(SafetyError::EmptySegment);
+    }
+    Ok(segments.join("/"))
+}
+
+/// Join a validated relative path onto a root.
+///
+/// The relative path is validated first, so no component can walk upwards.
+/// Symlink leaves are rejected separately by the tree walk in the importer; this
+/// function does not follow links, it only builds a path.
+pub fn path_under(root: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
+    let normalized = normalize_relative_path(relative)?;
+    let mut path = root.to_path_buf();
+    for segment in normalized.split('/') {
+        path.push(segment);
+    }
+    Ok(path)
+}
+
+/// Lowercase hex SHA-256 of a file's contents.
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    Ok(hex)
+}
+
+/// Copy a regular file atomically: temporary file in the destination directory,
+/// fsync, then rename over the target.
+///
+/// Writing to a temporary file in the same directory matters: a rename across
+/// filesystems is not atomic, so the temporary cannot live in the system temp.
+pub fn atomic_copy_file(source: &Path, target: &Path) -> io::Result<()> {
+    if !fs::metadata(source)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            SafetyError::NotAFile.to_string(),
+        ));
+    }
+    let parent = target.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, SafetyError::NoParent.to_string())
+    })?;
+    fs::create_dir_all(parent)?;
+
+    let file_name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "target".to_string());
+    let temporary = parent.join(format!(".{file_name}.umml-tmp-{}", std::process::id()));
+
+    {
+        let mut input = File::open(source)?;
+        let mut output = File::create(&temporary)?;
+        io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+    }
+
+    // std::fs::rename replaces the destination on Windows (MoveFileEx with
+    // MOVEFILE_REPLACE_EXISTING) and on Unix, so this is the commit point.
+    match fs::rename(&temporary, target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn accepts_manifest_relative_paths() {
+        assert_eq!(normalize_relative_path("dd/recover").expect("valid"), "dd/recover");
+        assert_eq!(normalize_relative_path("a\\b\\c").expect("valid"), "a/b/c");
+    }
+
+    #[test]
+    fn rejects_escapes() {
+        for candidate in [
+            "/etc/passwd",
+            "../outside",
+            "a/../../b",
+            "C:/windows",
+            "a//b",
+            "a/",
+            ".",
+            "",
+            "a\0b",
+        ] {
+            assert!(
+                normalize_relative_path(candidate).is_err(),
+                "accepted {candidate:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn joins_without_leaving_the_root() {
+        let root = Path::new("/game/Persistent/dat");
+        assert_eq!(
+            path_under(root, "dd/recover").expect("valid"),
+            Path::new("/game/Persistent/dat/dd/recover")
+        );
+        assert!(path_under(root, "../escape").is_err());
+    }
+
+    #[test]
+    fn hashes_match_the_python_contract() {
+        // sha256 of the exact bytes "before-apply", as recorded by the fixture.
+        let dir = std::env::temp_dir().join(format!("umml-safety-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("payload");
+        let mut handle = File::create(&file).expect("create");
+        handle.write_all(b"before-apply").expect("write");
+        drop(handle);
+        assert_eq!(
+            sha256_file(&file).expect("hash"),
+            "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn copies_atomically_and_replaces() {
+        let dir = std::env::temp_dir().join(format!("umml-copy-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let source = dir.join("source");
+        let target = dir.join("nested").join("target");
+        fs::write(&source, b"new").expect("write source");
+        fs::create_dir_all(target.parent().expect("parent")).expect("parent");
+        fs::write(&target, b"old").expect("write target");
+
+        atomic_copy_file(&source, &target).expect("copy");
+
+        assert_eq!(fs::read(&target).expect("read"), b"new");
+        let leftovers: Vec<_> = fs::read_dir(target.parent().expect("parent"))
+            .expect("list")
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains("umml-tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary file was left behind");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn refuses_to_copy_a_directory_as_a_file() {
+        let dir = std::env::temp_dir().join(format!("umml-copy-dir-{}", std::process::id()));
+        fs::create_dir_all(dir.join("source")).expect("temp dir");
+        let result = atomic_copy_file(&dir.join("source"), &dir.join("target"));
+        assert!(result.is_err());
+        fs::remove_dir_all(&dir).ok();
+    }
+}
