@@ -8,7 +8,7 @@
 
 use crate::journal::{Journal, JournalPhase, SnapshotEntry, JOURNAL_VERSION};
 use crate::recovery::{recover_incomplete_transactions, RecoveryError};
-use crate::safety::atomic_write;
+use crate::safety::{atomic_copy_file, atomic_write, path_under, sha256_file, SafetyError};
 use crate::target::{canonical_dat_path, TargetId};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -36,6 +36,8 @@ pub enum ApplyError {
     Recovery(RecoveryError),
     /// The vanilla baseline belongs to another installation, or cannot be read.
     Baseline(String),
+    /// The profile cannot be applied: blockers explained.
+    Blocked(String),
 }
 
 impl fmt::Display for ApplyError {
@@ -44,6 +46,7 @@ impl fmt::Display for ApplyError {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Recovery(error) => write!(formatter, "{error}"),
             Self::Baseline(message) => formatter.write_str(message),
+            Self::Blocked(message) => write!(formatter, "profile is blocked: {message}"),
         }
     }
 }
@@ -65,6 +68,30 @@ impl From<RecoveryError> for ApplyError {
 impl From<serde_json::Error> for ApplyError {
     fn from(error: serde_json::Error) -> Self {
         Self::Io(io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+impl From<SafetyError> for ApplyError {
+    fn from(error: SafetyError) -> Self {
+        Self::Io(io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))
+    }
+}
+
+impl From<crate::deploy::DeployError> for ApplyError {
+    fn from(error: crate::deploy::DeployError) -> Self {
+        Self::Baseline(error.to_string())
+    }
+}
+
+impl From<crate::scope::ScopeError> for ApplyError {
+    fn from(error: crate::scope::ScopeError) -> Self {
+        Self::Io(io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))
+    }
+}
+
+impl From<crate::claims::LibraryError> for ApplyError {
+    fn from(error: crate::claims::LibraryError) -> Self {
+        Self::Io(io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
     }
 }
 
@@ -298,5 +325,300 @@ mod tests {
         let report = apply_empty(&layout.manager, &layout.dat).expect("apply");
         assert_eq!(report.recovered_transactions, 1);
         assert!(!transaction.exists());
+    }
+}
+
+/// Apply a resolved profile: install claimed assets, restore everything else.
+///
+/// This is the in-game path. Import and preparation are not ported yet, so the
+/// library written by the reference build supplies the prepared bytes.
+pub fn apply_claims(
+    manager: &Path,
+    dat: &Path,
+    metadata: &Path,
+    resolution: &crate::claims::Resolution,
+) -> Result<ApplyReport, ApplyError> {
+    if resolution.is_blocked() {
+        return Err(ApplyError::Blocked(resolution.blockers.join("; ")));
+    }
+
+    let scope = crate::scope::DeploymentScope::current(dat, metadata)?;
+    let target = scope.target().clone();
+    let transactions = manager.join("transactions");
+    let state = manager.join("active.json");
+    let baseline = manager.join("baseline");
+
+    let recovery = recover_incomplete_transactions(&transactions, &state, dat, &target)?;
+    ensure_baseline_scope(&baseline, dat, &target)?;
+
+    let active = crate::claims::read_active(manager)?;
+    let mut affected: std::collections::BTreeSet<String> =
+        resolution.claims.keys().cloned().collect();
+    affected.extend(active.keys().cloned());
+
+    fs::create_dir_all(&transactions)?;
+    let transaction = unique_transaction(&transactions, &target)?;
+    let transaction_id = transaction
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let snapshots = transaction.join("snapshots");
+    fs::create_dir_all(&snapshots)?;
+    let journal_path = transaction.join("journal.json");
+
+    let mut manifest: BTreeMap<String, SnapshotEntry> = BTreeMap::new();
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        &target,
+        dat,
+        JournalPhase::Snapshotting,
+        &manifest,
+    )?;
+
+    for relative in &affected {
+        let path = path_under(dat, relative)?;
+        let existed = path.is_file();
+        let mut entry = SnapshotEntry { existed, sha256: None };
+        if existed {
+            let snapshot = path_under(&snapshots, relative)?;
+            atomic_copy_file(&path, &snapshot)?;
+            let digest = sha256_file(&snapshot)?;
+            entry.sha256 = Some(
+                crate::baseline::Sha256Hex::parse(&digest).map_err(|error| {
+                    ApplyError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        error.to_string(),
+                    ))
+                })?,
+            );
+        }
+        manifest.insert(relative.clone(), entry);
+    }
+
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        &target,
+        dat,
+        JournalPhase::Applying,
+        &manifest,
+    )?;
+
+    let mut installed = 0usize;
+    let mut restored = 0usize;
+    let mut unchanged = 0usize;
+    let mut new_active = serde_json::Map::new();
+
+    for relative in &affected {
+        let path = path_under(dat, relative)?;
+        match resolution.claims.get(relative) {
+            Some(claim) => {
+                let source_hash = sha256_file(&claim.source).map_err(|error| {
+                    ApplyError::Baseline(format!(
+                        "prepared asset missing for {relative}: {error}"
+                    ))
+                })?;
+                if source_hash != claim.sha256 {
+                    return Err(ApplyError::Baseline(format!(
+                        "prepared asset changed for {relative}: expected {}, found {source_hash}",
+                        claim.sha256
+                    )));
+                }
+                let already = path.is_file()
+                    && sha256_file(&path)
+                        .map(|hash| hash == claim.sha256)
+                        .unwrap_or(false);
+                if already {
+                    if !active.contains_key(relative) && !baseline_exists(manager, relative)? {
+                        return Err(ApplyError::Baseline(format!(
+                            "refusing to adopt {relative}: it already matches the mod and has no vanilla baseline"
+                        )));
+                    }
+                    unchanged += 1;
+                } else {
+                    crate::deploy::capture(manager, &scope, relative, &path)?;
+                    atomic_copy_file(&claim.source, &path)?;
+                    let installed_hash = sha256_file(&path)?;
+                    if installed_hash != claim.sha256 {
+                        return Err(ApplyError::Baseline(format!(
+                            "installed asset verification failed for {relative}: expected {}, found {installed_hash}",
+                            claim.sha256
+                        )));
+                    }
+                    installed += 1;
+                }
+                new_active.insert(
+                    relative.clone(),
+                    serde_json::json!({
+                        "owner": claim.mod_id.clone(),
+                        "version": claim.mod_version.clone(),
+                        "sha256": claim.sha256.clone(),
+                        "profile": resolution.profile.clone(),
+                    }),
+                );
+            }
+            None => {
+                if active.contains_key(relative) || baseline_exists(manager, relative)? {
+                    crate::deploy::restore(manager, &scope, relative, &path)?;
+                    restored += 1;
+                }
+            }
+        }
+    }
+
+    let active_document = serde_json::json!({
+        "version": ACTIVE_VERSION,
+        "updated_at": stamp(),
+        "target_id": target.as_str(),
+        "dat_path": canonical_dat_path(dat)?,
+        "transaction_id": transaction_id,
+        "files": new_active,
+    });
+    crate::safety::atomic_write(&state, &serde_json::to_vec_pretty(&active_document)?)?;
+
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        &target,
+        dat,
+        JournalPhase::Committed,
+        &manifest,
+    )?;
+    fs::remove_dir_all(&transaction)?;
+
+    Ok(ApplyReport {
+        installed,
+        restored,
+        unchanged,
+        recovered_transactions: recovery.recovered,
+        imported_baselines: 0,
+    })
+}
+
+fn baseline_exists(manager: &Path, relative: &str) -> Result<bool, ApplyError> {
+    let paths = crate::deploy::paths(manager, relative)?;
+    Ok(paths.payload.is_file() || paths.marker.is_file() || paths.digest.is_file())
+}
+
+#[cfg(test)]
+mod claims_tests {
+    use super::*;
+    use crate::claims;
+    use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
+
+    struct Layout {
+        root: PathBuf,
+        manager: PathBuf,
+        dat: PathBuf,
+        meta: PathBuf,
+    }
+
+    impl Layout {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let manager = root.join("manager");
+            let dat = root.join("game").join("Persistent").join("dat");
+            let meta = root.join("game").join("Persistent").join("meta");
+            fs::create_dir_all(&manager).expect("manager");
+            fs::create_dir_all(&dat).expect("dat");
+            fs::write(&meta, b"metadata-v1").expect("meta");
+            Self { root, manager, dat, meta }
+        }
+    }
+
+    impl Drop for Layout {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn install_library(layout: &Layout, payload: &[u8]) -> String {
+        let prepared = layout.root.join("prepared").join("m1");
+        let file = prepared.join("dd").join("recover");
+        fs::create_dir_all(file.parent().expect("parent")).expect("prepared");
+        fs::write(&file, payload).expect("prepared file");
+        let digest = sha256_file(&file).expect("hash");
+
+        fs::write(
+            layout.manager.join("mods.json"),
+            json!({
+                "version": 2,
+                "mods": [{
+                    "id": "m1",
+                    "name": "Test mod",
+                    "version": "1",
+                    "regions": ["global"],
+                    "prepared_path": prepared.to_string_lossy(),
+                    "files": { "dd/recover": digest }
+                }]
+            })
+            .to_string(),
+        )
+        .expect("mods");
+
+        fs::write(
+            layout.manager.join("profiles.json"),
+            json!({
+                "version": 2,
+                "profiles": [
+                    { "name": "On", "enabled": ["m1"], "region": "global" },
+                    { "name": "Off", "enabled": [], "region": "global" }
+                ]
+            })
+            .to_string(),
+        )
+        .expect("profiles");
+
+        digest
+    }
+
+    #[test]
+    fn installs_then_restores_the_vanilla_bytes() {
+        let layout = Layout::new("roundtrip");
+        let target = layout.dat.join("dd").join("recover");
+        fs::create_dir_all(target.parent().expect("parent")).expect("dat");
+        fs::write(&target, b"vanilla").expect("vanilla");
+
+        install_library(&layout, b"mod-bytes");
+
+        let on = claims::resolve(&layout.manager, "On", "").expect("resolve");
+        assert!(!on.is_blocked(), "{:?}", on.blockers);
+        let report = apply_claims(&layout.manager, &layout.dat, &layout.meta, &on).expect("apply");
+        assert_eq!(report.installed, 1);
+        assert_eq!(fs::read(&target).expect("read"), b"mod-bytes");
+
+        let baseline = fs::read(layout.manager.join("baseline/dd/recover")).expect("baseline");
+        assert_eq!(baseline, b"vanilla");
+
+        let off = claims::resolve(&layout.manager, "Off", "").expect("resolve");
+        let report = apply_claims(&layout.manager, &layout.dat, &layout.meta, &off).expect("restore");
+        assert_eq!(report.restored, 1);
+        assert_eq!(fs::read(&target).expect("read"), b"vanilla");
+    }
+
+    #[test]
+    fn refuses_a_prepared_asset_that_changed() {
+        let layout = Layout::new("changed");
+        install_library(&layout, b"mod-bytes");
+        let prepared = layout.root.join("prepared").join("m1").join("dd").join("recover");
+        fs::write(&prepared, b"tampered").expect("tamper");
+
+        let on = claims::resolve(&layout.manager, "On", "").expect("resolve");
+        let error = apply_claims(&layout.manager, &layout.dat, &layout.meta, &on)
+            .expect_err("must refuse");
+        assert!(error.to_string().contains("prepared asset changed"), "{error}");
+    }
+
+    #[test]
+    fn blocks_a_mod_for_another_region() {
+        let layout = Layout::new("region");
+        install_library(&layout, b"mod-bytes");
+        let resolution = claims::resolve(&layout.manager, "On", "japan").expect("resolve");
+        assert!(resolution.is_blocked());
+        assert!(resolution.blockers[0].contains("supports global, not japan"));
     }
 }

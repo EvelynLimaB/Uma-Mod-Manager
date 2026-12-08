@@ -7,6 +7,7 @@
 
 pub mod apply;
 pub mod baseline;
+pub mod claims;
 pub mod deploy;
 pub mod diagnose;
 pub mod journal;

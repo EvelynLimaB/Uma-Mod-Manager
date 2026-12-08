@@ -179,7 +179,12 @@ fn active_state_records(state: &Path, transaction: &Path) -> Result<bool, Recove
 fn rollback(snapshots: &Path, dat: &Path, journal: &Journal) -> Result<(), RecoveryError> {
     for (relative, entry) in &journal.manifest {
         let target = path_under(dat, relative)?;
-        let expected = entry.sha256.as_str().to_string();
+        let Some(expected) = entry.sha256.as_ref().map(|digest| digest.as_str().to_string()) else {
+            return Err(RecoveryError::Journal {
+                path: snapshots.to_path_buf(),
+                message: format!("snapshot entry for {relative} records no digest"),
+            });
+        };
 
         if !entry.existed {
             if target.exists() {
@@ -273,7 +278,10 @@ mod tests {
     }
 
     fn entry(existed: bool, digest: &str) -> SnapshotEntry {
-        SnapshotEntry { existed, sha256: Sha256Hex::parse(digest).expect("digest") }
+        SnapshotEntry {
+            existed,
+            sha256: Some(Sha256Hex::parse(digest).expect("digest")),
+        }
     }
 
     const BEFORE: &str = "before-apply";

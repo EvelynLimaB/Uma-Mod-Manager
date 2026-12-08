@@ -1,6 +1,7 @@
 use crate::baseline::Sha256Hex;
 use crate::target::TargetId;
-use serde::{Deserialize, Serialize};
+use serde::de::{self, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeMap;
 
 /// Schema version of the deployment journal.
@@ -26,10 +27,42 @@ impl JournalPhase {
     }
 }
 
+/// One snapshot record.
+///
+/// The reference build writes `"sha256": ""` when the target did not exist
+/// before the transaction. An empty string is not a digest, so the field is
+/// `Option`: `None` round-trips to `""`, and a malformed digest still fails to
+/// deserialize.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnapshotEntry {
     pub existed: bool,
-    pub sha256: Sha256Hex,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_digest",
+        serialize_with = "serialize_digest"
+    )]
+    pub sha256: Option<Sha256Hex>,
+}
+
+fn deserialize_digest<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Sha256Hex>, D::Error> {
+    let raw = Option::<String>::deserialize(deserializer)?;
+    match raw {
+        None => Ok(None),
+        Some(text) if text.trim().is_empty() => Ok(None),
+        Some(text) => Sha256Hex::parse(&text).map(Some).map_err(de::Error::custom),
+    }
+}
+
+fn serialize_digest<S: Serializer>(
+    value: &Option<Sha256Hex>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(digest) => serializer.serialize_str(digest.as_str()),
+        None => serializer.serialize_str(""),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,7 +98,10 @@ mod tests {
         let mut manifest = BTreeMap::new();
         manifest.insert(
             "dd/recover".to_string(),
-            SnapshotEntry { existed: true, sha256: Sha256Hex::parse(DIGEST).expect("digest") },
+            SnapshotEntry {
+                existed: true,
+                sha256: Some(Sha256Hex::parse(DIGEST).expect("digest")),
+            },
         );
         Journal {
             version: JOURNAL_VERSION,
