@@ -140,6 +140,28 @@ reads this metadata** — this is not a reimplementation of an existing crate.
 5. Releases are published from `release/<version>` branches; merge before
    announcing, or `main` drifts again.
 
+## Metadata key: not a constant
+
+The Global key rotates with every game maintenance. It was updated in Jul/2026
+(UmaViewer PR #217) and the previous value broke tools that had it hard-coded
+(issue #218). The key is derived: `GlobalDBKey XOR DBBaseKey[i % 13]`, and both
+components are public.
+
+**Consequence for the port:** the key must live in configuration, not in a code
+constant. When the metadata cannot be opened, the manager must say "the game
+updated; the metadata key needs updating" and read a user-editable key file,
+rather than require a new build for every patch.
+
+Confirmed against public sources (UmaViewer C#, `uma-chibi-re`, `UmaDecryptor`):
+table `a` is `i,n,d,g,l,c,h,m,k,s,p` plus `e`; `e` is a per-bundle 64-bit key and
+`e == 0` means unencrypted; the XOR starts at byte **256**; the keystream is
+`base[(i % 88) >> 3] ^ key[(i % 88) & 7]` over `53 2B 46 31 E4 A7 B9 47 3E 7C FB`;
+the target is `dat/h[0:2]/h` and the metadata `n` has no `.a` suffix.
+
+Unverified: whether the `.a` suffix is universal, the meaning of column `s`, and
+the full table inventory beyond `a` and `c` (`c` looks platform-related:
+`//Windows`, `//Android`).
+
 ## Next steps, in order
 
 1. Spike A (1 day) — does Rust read the bundle? Binary answer.
