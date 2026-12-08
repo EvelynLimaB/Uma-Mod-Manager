@@ -4,6 +4,10 @@
 //! (JSON-escaped substitution into contents, raw substitution into path
 //! components), runs the operation, and compares the frozen expectations.
 //!
+//! Operations:
+//!   engine_apply       apply an empty profile (recovery + commit)
+//!   restore_baseline   restore one path, refusing a stale baseline
+//!
 //!     cargo run --bin fixture_runner -- ../fixtures/interrupted-recovery
 
 use serde_json::Value;
@@ -13,7 +17,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use umml_core::apply::{apply_empty, ApplyReport};
+use umml_core::deploy;
 use umml_core::safety::{normalize_relative_path, path_under, sha256_file};
+use umml_core::scope::DeploymentScope;
 use umml_core::target::TargetId;
 
 fn main() -> ExitCode {
@@ -44,20 +50,16 @@ fn main() -> ExitCode {
 
 fn run(fixture: &Path) -> io::Result<Vec<String>> {
     let command: Value = read_json(&fixture.join("command.json"))?;
-    let expected_result = read_json(&fixture.join("expect/result.json"))?;
     let expected_tree = read_json(&fixture.join("expect/tree.json"))?;
-    let expected_state = read_json(&fixture.join("expect/state.json"))?;
+    let expected_state = read_optional_json(&fixture.join("expect/state.json"))?;
+    let expected_error = read_optional_json(&fixture.join("expect/error.json"))?;
+    let expected_result = read_optional_json(&fixture.join("expect/result.json"))?;
 
     let operation = command
         .get("operation")
         .and_then(Value::as_str)
-        .unwrap_or_default();
-    if operation != "engine_apply" {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("unsupported operation {operation:?}"),
-        ));
-    }
+        .unwrap_or_default()
+        .to_string();
 
     let work = env::temp_dir().join(format!(
         "umml-rust-fixture-{}-{}",
@@ -72,11 +74,13 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
     let game = work.join("game");
     let manager = work.join("manager");
     let dat = game.join("Persistent").join("dat");
+    let meta = work.join("meta");
     fs::create_dir_all(&dat)?;
     fs::create_dir_all(&manager)?;
+    if fixture.join("meta").is_file() {
+        fs::copy(fixture.join("meta"), &meta)?;
+    }
 
-    // The game tree has no identifiers in it, so it can be materialised first;
-    // the target id can only be computed once the data directory exists.
     materialize(&fixture.join("input/game"), &game, &[], &[])?;
     let target = TargetId::of_path(&dat)?;
 
@@ -90,20 +94,72 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
         .collect();
     materialize(&fixture.join("input/manager"), &manager, &values, &escaped)?;
 
-    let report = apply_empty(&manager, &dat)
-        .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+    let outcome: Result<(), String> = match operation.as_str() {
+        "engine_apply" => match apply_empty(&manager, &dat) {
+            Ok(report) => {
+                let mut failures = Vec::new();
+                if let Some(expected) = &expected_result {
+                    compare_result(expected, &report, &mut failures);
+                }
+                if failures.is_empty() {
+                    Ok(())
+                } else {
+                    return finish(&work, failures);
+                }
+            }
+            Err(error) => Err(error.to_string()),
+        },
+        "restore_baseline" => {
+            let relative = command
+                .get("relative")
+                .and_then(Value::as_str)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing relative"))?
+                .to_string();
+            match DeploymentScope::current(&dat, &meta) {
+                Ok(scope) => match path_under(&dat, &relative) {
+                    Ok(path) => deploy::restore(&manager, &scope, &relative, &path)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                },
+                Err(error) => Err(error.to_string()),
+            }
+        }
+        other => Err(format!("unsupported operation {other:?}")),
+    };
 
     let mut failures = Vec::new();
-    compare_result(&expected_result, &report, &mut failures);
-    compare_tree(&expected_tree, &dat, &mut failures)?;
-    compare_state(&expected_state, &manager, &mut failures)?;
+    match (&expected_error, outcome) {
+        (Some(expected), Err(message)) => {
+            let needle = expected.get("contains").and_then(Value::as_str).unwrap_or("");
+            if !message.contains(needle) {
+                failures.push(format!(
+                    "error mismatch: expected text containing {needle:?}, got {message:?}"
+                ));
+            }
+        }
+        (Some(expected), Ok(())) => {
+            let needle = expected.get("contains").and_then(Value::as_str).unwrap_or("");
+            failures.push(format!("expected an error containing {needle:?}, but the operation succeeded"));
+        }
+        (None, Err(message)) => failures.push(format!("unexpected error: {message}")),
+        (None, Ok(())) => {}
+    }
 
+    compare_tree(&expected_tree, &dat, &mut failures)?;
+    if let Some(state) = &expected_state {
+        compare_state(state, &manager, &mut failures)?;
+    }
+
+    finish(&work, failures)
+}
+
+fn finish(work: &Path, failures: Vec<String>) -> io::Result<Vec<String>> {
     if env::var_os("UMML_KEEP_FIXTURE").is_some() {
         println!("kept fixture tree: {}", work.display());
     } else {
-        let _ = fs::remove_dir_all(&work);
+        let _ = fs::remove_dir_all(work);
     }
-
     Ok(failures)
 }
 
@@ -234,6 +290,13 @@ fn replace_bytes(haystack: &[u8], needle: &[u8], replacement: &[u8]) -> Vec<u8> 
 fn read_json(path: &Path) -> io::Result<Value> {
     let text = fs::read_to_string(path)?;
     serde_json::from_str(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn read_optional_json(path: &Path) -> io::Result<Option<Value>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    read_json(path).map(Some)
 }
 
 fn escape_json(value: &str) -> String {

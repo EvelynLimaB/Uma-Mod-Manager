@@ -64,6 +64,15 @@ impl DeploymentScope {
     pub fn metadata(&self) -> &Sha256Hex {
         &self.metadata
     }
+
+    /// Rebuild a scope recorded in a stored document.
+    ///
+    /// Crate-private on purpose: external callers can only obtain a scope by
+    /// reading the installation, so they cannot fabricate a "live" scope that
+    /// matches a stale baseline.
+    pub(crate) fn from_stored(target: TargetId, metadata: Sha256Hex) -> Self {
+        Self { target, metadata }
+    }
 }
 
 impl fmt::Debug for DeploymentScope {

@@ -1,0 +1,6 @@
+{
+  "created_at": "2026-01-01T00:00:00+00:00",
+  "dat_path": "{{DAT}}",
+  "target_id": "{{TARGET_ID}}",
+  "version": 1
+}
