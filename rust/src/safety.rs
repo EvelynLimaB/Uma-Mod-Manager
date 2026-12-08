@@ -6,8 +6,34 @@
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+
+/// Write bytes atomically: temporary file in the destination directory, fsync,
+/// then rename. Used for JSON documents whose partial write would be corruption.
+pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, SafetyError::NoParent.to_string())
+    })?;
+    fs::create_dir_all(parent)?;
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "document".to_string());
+    let temporary = parent.join(format!(".{file_name}.umml-tmp-{}", std::process::id()));
+    {
+        let mut output = File::create(&temporary)?;
+        output.write_all(data)?;
+        output.sync_all()?;
+    }
+    match fs::rename(&temporary, path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SafetyError {

@@ -5,6 +5,7 @@
 //! cannot be a free-form string, and a baseline cannot exist with a malformed
 //! digest. See `docs/PORT_SPEC.md` for the behaviour these types encode.
 
+pub mod apply;
 pub mod baseline;
 pub mod journal;
 pub mod recovery;
