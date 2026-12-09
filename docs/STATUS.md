@@ -178,17 +178,36 @@ the full table inventory beyond `a` and `c` (`c` looks platform-related:
 
 `ui/` is the visual contract: Library, Discover, Conflicts and Settings, no
 framework and no build step, every colour behind a CSS variable so a user can
-drop in a theme. Settings carries the metadata-key field, because that key
-rotates with maintenance.
+drop in a theme.
 
-Verified in the browser: renders, no console errors, and the theme control swaps
-the palette. **Not wired to the core** — the Tauri shell and its commands are the
-next step.
+`umml_ui` opens a native window and serves `ui/` through an internal `umml://`
+protocol: no HTTP server, no port, no token, every read confined to the UI
+directory. Commands run on a worker thread and return through a tao user event,
+so a download never freezes the window; each command is logged to stderr.
 
-`umml_ui` (bin) opens a native window and serves `ui/` through an internal
-`umml://` protocol: no HTTP server, no port, no token, and every read confined to
-the UI directory. The window opens; IPC (calling the core from the page) is not
-wired yet.
+What a user gets, matching what other mod managers do:
+
+| action | behaviour |
+|---|---|
+| enable/disable | checkbox per mod, per profile, written to `profiles.json`; select-all |
+| install | catalogue card → download, import, prepare, enabled in the default profile |
+| several files | the card asks which file instead of taking the first |
+| import | native folder/archive dialog, then import **and** prepare |
+| remove | two clicks, then deletes files + registry entry + profile references |
+| detection | Steam registry → `libraryfolders.vdf` → usual folders; fills only what is missing |
+| storage | size per mod, total, orphan cleanup |
+
+Roadmap superseded: this is not Tauri. The shell is `tao` + `wry` directly,
+because a wrapper that only needs a window and an IPC channel does not justify a
+second runtime.
+
+Verified by three layers, in order of what they can lie about:
+`cargo test` (94), `ui?mock=1` in a real browser (checks, remove, import, file
+picker, plan, apply against a stand-in bridge), and the native window against the
+real library (IPC log: `settings_get`, `library_summary` with the profile).
+
+Known gaps: no auto-apply on game launch, no mod ordering, no per-mod option
+groups, no packaging yet.
 
 ## Next steps, in order
 
@@ -198,9 +217,11 @@ wired yet.
    reference prepared bundle byte for byte.
 4. ~~Import~~ — done: folder, zip and 7z into an immutable destination, with
    traversal refused and the same entry/byte caps as the reference build.
-   `umml import`, `umml prepare` and `umml apply` now cover the whole player flow.
-5. UI (Tauri, local assets, CSS themes) — contract already in `PORT_SPEC` §12-13.
-6. GameBanana provider, packaging, migration.
+5. ~~Install from the catalogue~~ — `umml install <id>` downloads, imports,
+   prepares and enables; verified end to end with bytes matching the reference.
+6. ~~UI~~ — wired to the core (see above).
+7. Migration of the Python library, packaging, and an `umml-mcp` adapter (the
+   bridge already speaks `{id, cmd, args}` → JSON, which is the protocol's shape).
 
 ## Traps already paid for
 

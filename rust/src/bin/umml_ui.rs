@@ -64,6 +64,32 @@ fn default_manager() -> PathBuf {
 }
 
 fn main() -> wry::Result<()> {
+    // A window binary that swallows --help looks broken from a terminal.
+    for flag in std::env::args().skip(1) {
+        match flag.as_str() {
+            "--help" | "-h" => {
+                println!(
+                    "\
+Uma Mod Manager — window
+
+Usage
+  umml_ui [--ui <folder>] [--manager <dir>]
+
+  --ui       Folder the window loads (default: ui beside the binary)
+  --manager  Library folder (default: %LOCALAPPDATA%\\UMML Manager)
+
+The window is the graphical interface. For the command line, run `umml help`."
+                );
+                return Ok(());
+            }
+            "--version" | "-V" => {
+                println!("Uma Mod Manager {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+
     let root = argument("--ui")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("ui"));

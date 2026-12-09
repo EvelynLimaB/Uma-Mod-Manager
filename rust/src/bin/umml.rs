@@ -37,6 +37,7 @@ fn main() -> ExitCode {
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" => command = argument,
+            "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -81,6 +82,10 @@ fn main() -> ExitCode {
     });
 
     match command.as_str() {
+        "help" => {
+            print_help();
+            ExitCode::SUCCESS
+        }
         "detect" => match umml_core::ui_api::detect(&manager) {
             Ok(report) => {
                 if json {
@@ -448,15 +453,54 @@ fn main() -> ExitCode {
         }
         "" => {
             eprintln!(
-                "a command is required: import, prepare, plan, apply, discover, install, usage, delete, clean, selftest"
+                "a command is required. Run `umml help` for the list, or `umml detect` to start."
             );
             ExitCode::from(2)
         }
         other => {
-            eprintln!("unknown command: {other}");
+            eprintln!("unknown command: {other}. Run `umml help` for the list.");
             ExitCode::from(2)
         }
     }
+}
+
+/// Everything a first-time user needs, discovered without a document.
+fn print_help() {
+    println!(
+        "\
+Uma Mod Manager — player-side mod manager for Umamusume Pretty Derby (Global)
+
+Usage
+  umml <command> [options]
+
+Commands
+  detect                 Find the game and record its paths
+  install <submission>   Download from the catalogue, import, prepare, enable
+  import <path>          Import a folder or archive, then prepare it
+  prepare <mod-id>       Prepare an already imported mod
+  discover [query]       List catalogue entries
+  plan                   Show what the selected profile installs
+  apply                  Write the profile to the game (the game must be closed)
+  enable <mod-id>        Enable a mod in the selected profile
+  disable <mod-id>       Disable a mod in the selected profile
+  usage                  Disk used by each mod, and orphans
+  delete <mod-id>        Delete a mod's files and its registry entry
+  clean                  Delete directories the registry no longer references
+  selftest               Read-only audit of the library and settings
+  help                   This text
+
+Options
+  --manager <dir>   Manager folder (default: %LOCALAPPDATA%\\UMML Manager)
+  --profile <name>  Profile to use (default: Default)
+  --region <name>   Region filter, e.g. global
+  --dat <path>      Asset archive, apply only
+  --meta <path>     Metadata database, apply only
+  --key <hex>       Metadata key, apply only; normally found automatically
+  --json            Machine-readable output
+
+Nothing touches the game until `apply`, and `apply` refuses while the game is
+running. A wrong or stale metadata key is reported, never worked around."
+    );
 }
 
 /// The game keeps `meta` beside `dat` under `Persistent`.
