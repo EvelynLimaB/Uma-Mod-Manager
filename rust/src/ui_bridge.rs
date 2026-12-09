@@ -152,6 +152,24 @@ pub fn handle(manager: &Path, body: &str) -> String {
                 ),
             )
         }
+        "restore" => {
+            let dat = text_arg(&args, "dat");
+            if dat.is_empty() {
+                return json!({"id": id, "ok": false, "error": "restore needs the game data directory"})
+                    .to_string();
+            }
+            let meta = resolve_meta(manager, dat, text_arg(&args, "meta"));
+            match game_running() {
+                Ok(true) => {
+                    return json!({"id": id, "ok": false, "error": "the game is running; close it before restoring"}).to_string()
+                }
+                Err(error) => {
+                    return json!({"id": id, "ok": false, "error": format!("could not check the game process: {error}")}).to_string()
+                }
+                Ok(false) => {}
+            }
+            reply(id, ui_api::restore(manager, Path::new(dat), &meta))
+        }
         other => {
             json!({"id": id, "ok": false, "error": format!("unknown command: {other}")}).to_string()
         }

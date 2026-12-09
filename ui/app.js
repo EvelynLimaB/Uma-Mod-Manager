@@ -16,6 +16,7 @@ let state = {
   totalBytes: 0,
   cacheBytes: 0,
   pending: 0,
+  activeTargets: 0,
   gameFound: false,
   manager: "",
   dat: "",
@@ -90,6 +91,7 @@ if (new URLSearchParams(location.search).has("mock")) {
           total_bytes: state.mods.reduce((sum, mod) => sum + (mod.bytes || 0), 0),
           cache_bytes: state.totalBytes,
           pending: state.mods.filter((mod) => mod.enabled).length,
+          active_targets: state.mods.filter((mod) => mod.enabled).length,
           game_found: state.gameFound, manager: "C:/mock/UMML Manager",
         };
       } else if (request.cmd === "settings_get") {
@@ -132,6 +134,9 @@ if (new URLSearchParams(location.search).has("mock")) {
         };
       } else if (request.cmd === "apply") {
         data = { installed: 4, restored: 0, unchanged: 0 };
+      } else if (request.cmd === "restore") {
+        window.__lastRestore = request.args || {};
+        data = { restored: 2, installed: 0, unchanged: 0, recovered: 0 };
       } else if (request.cmd === "usage") {
         data = [{ id: "orphan", sources_bytes: 1024, prepared_bytes: 2048, registered: false }];
       } else if (request.cmd === "clean") {
@@ -222,6 +227,29 @@ function renderPending() {
   apply.title = pending
     ? "Write these changes to the game"
     : "Nothing to apply: the game already has this profile";
+
+  const restore = document.getElementById("restore");
+  const active = state.activeTargets || 0;
+  restore.disabled = active === 0;
+  restore.textContent = restoreArmed ? "Confirm: restore" : "Restore vanilla";
+  restore.title = active
+    ? `${active} file(s) this manager owns in the game`
+    : "Nothing to restore: the game has none of this manager's files";
+}
+
+// Restore is destructive in the same way Remove is: two clicks, and it reverts
+// itself if the second one does not come.
+let restoreArmed = false;
+let restoreTimer = null;
+
+function armRestore() {
+  restoreArmed = true;
+  renderPending();
+  if (restoreTimer) clearTimeout(restoreTimer);
+  restoreTimer = setTimeout(() => {
+    restoreArmed = false;
+    renderPending();
+  }, 4000);
 }
 
 function select(id) {
@@ -434,8 +462,35 @@ document.getElementById("plan-button").addEventListener("click", async () => {
   renderPlan(response.data);
 });
 
-document.getElementById("apply").addEventListener("click", async () => {
+document.getElementById("restore").addEventListener("click", async () => {
   if (!state.dat) {
+    resultText("the game was not found; use Find game in Settings");
+    return;
+  }
+  if (!restoreArmed) {
+    armRestore();
+    resultText("click again to restore every file this manager owns");
+    return;
+  }
+  restoreArmed = false;
+  renderPending();
+  const button = document.getElementById("restore");
+  button.disabled = true;
+  button.textContent = "restoring…";
+  const response = await call("restore", { dat: state.dat, profile: state.profile });
+  if (!response || !response.ok) {
+    button.textContent = "Restore vanilla";
+    renderPending();
+    resultText(`restore failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  button.textContent = "Restore vanilla";
+  resultText(`restored ${data.restored} file(s) — the game is vanilla again`);
+  await load();
+});
+
+document.getElementById("apply").addEventListener("click", async () => {  if (!state.dat) {
     resultText("the game was not found; use Find game in Settings");
     return;
   }
@@ -696,6 +751,7 @@ async function load() {
     state.totalBytes = data.total_bytes || 0;
     state.cacheBytes = data.cache_bytes || 0;
     state.pending = data.pending || 0;
+    state.activeTargets = data.active_targets || 0;
     state.gameFound = Boolean(data.game_found);
     state.manager = data.manager || "";
     if (state.manager) document.getElementById("manager-path").value = state.manager;

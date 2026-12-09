@@ -40,7 +40,7 @@ fn main() -> ExitCode {
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
-            | "info" | "adopt" | "launch" => command = argument,
+            | "info" | "adopt" | "launch" | "restore" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -405,6 +405,55 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "restore" => {
+            let Some(dat) = dat else {
+                eprintln!("--dat is required to restore");
+                return ExitCode::from(2);
+            };
+            let assume_closed = env::var_os("UMML_ASSUME_GAME_CLOSED").is_some();
+            if !assume_closed {
+                match game_running() {
+                    Ok(true) => {
+                        eprintln!("the game is running; close it before restoring");
+                        return ExitCode::FAILURE;
+                    }
+                    Err(error) => {
+                        eprintln!("could not determine whether the game is running: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                    Ok(false) => {}
+                }
+            }
+            let meta = meta.unwrap_or_else(|| default_meta(&dat));
+            match umml_core::ui_api::restore(&manager, &dat, &meta) {
+                Ok(report) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "restored": report.restored,
+                                "installed": report.installed,
+                                "unchanged": report.unchanged,
+                                "recovered": report.recovered_transactions,
+                            })
+                        );
+                    } else {
+                        println!(
+                            "restored {} file(s); {} installed, {} unchanged, {} transaction(s) recovered",
+                            report.restored,
+                            report.installed,
+                            report.unchanged,
+                            report.recovered_transactions
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "install" => {
             // Accept an id or a name: the id only comes from the catalogue, and a
             // user who has the name should not be sent back to search for it.
@@ -861,6 +910,7 @@ Commands
   discover [query]       Search the catalogue; --page and --limit page through it
   plan                   Show what the selected profile installs
   apply                  Write the profile to the game (the game must be closed)
+  restore                Put the game back to vanilla, using the baselines
   enable <mod-id>        Enable a mod in the selected profile
   disable <mod-id>       Disable a mod in the selected profile
   profile list           Show profiles

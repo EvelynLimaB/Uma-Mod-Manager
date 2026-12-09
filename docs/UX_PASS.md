@@ -62,7 +62,7 @@ an opinion says so.
 
 | change | acceptance |
 |---|---|
-| **Restore vanilla** button, confirm by second click, uses baselines | after restore, `active.json` is empty and the game files match the baseline |
+| **Restore vanilla** button, confirm by second click, uses baselines | **done**: `ui_api::restore` runs an empty profile through the same journal, ownership check and baselines; unit test asserts the vanilla bytes return and `active.json` empties; browser check shows the two-click arm and the request |
 | keyboard: Ctrl+A, Space, Delete, Ctrl+F | verified in the browser against the mock bridge |
 | drag & drop an archive/folder onto the window | drop imports and lands in the list |
 | live game-running pill (poll) | becomes "game running" without clicking Apply |

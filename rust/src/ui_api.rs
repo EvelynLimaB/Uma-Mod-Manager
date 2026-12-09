@@ -94,6 +94,9 @@ pub struct LibrarySummary {
     pub total_bytes: u64,
     /// Targets that would change if the profile were applied now.
     pub pending: usize,
+    /// Files the manager currently owns in the game; the restore button acts on
+    /// these.
+    pub active_targets: usize,
     /// Whether the game was found, so the interface can offer a first step
     /// instead of a path field the user has to fill by hand.
     pub game_found: bool,
@@ -169,6 +172,7 @@ pub fn library_summary(
         .collect();
     let total_bytes = mods.iter().map(|mod_row| mod_row.bytes).sum();
     let pending = pending_changes(manager, &records, &enabled);
+    let active_targets = claims::read_active(manager).map(|active| active.len()).unwrap_or(0);
 
     Ok(LibrarySummary {
         profiles: profiles.into_iter().map(|profile| profile.name).collect(),
@@ -176,6 +180,7 @@ pub fn library_summary(
         mods,
         total_bytes,
         pending,
+        active_targets,
         // A recorded path is as good as a fresh detection: asking the user to
         // "find the game" after `detect` already recorded it reads as a bug.
         game_found: crate::install_detect::find().is_some() || recorded_dat_path(manager),
@@ -748,6 +753,19 @@ pub fn apply(
     Ok(apply_claims(manager, dat, meta, &resolution)?)
 }
 
+/// Put the game back to vanilla.
+///
+/// There is no second restore engine: an empty profile means every file the
+/// manager recorded as its own is restored from its baseline, through the same
+/// journal, locks and ownership check as an apply.
+pub fn restore(manager: &Path, dat: &Path, meta: &Path) -> Result<ApplyReport, UiError> {
+    let resolution = Resolution {
+        profile: "vanilla".to_string(),
+        ..Resolution::default()
+    };
+    Ok(apply_claims(manager, dat, meta, &resolution)?)
+}
+
 /// Remember that a mod came from the catalogue, so `info` and the Library do not
 /// call it "local".
 fn note_source(manager: &Path, mod_id: &str, submission: i64) -> Result<(), UiError> {
@@ -1111,6 +1129,74 @@ mod tests {
         assert_eq!(report.removed, 0, "nothing may be deleted");
         assert!(report.kept.contains(&"x".to_string()), "kept: {:?}", report.kept);
         assert!(dir.join("payload.bin").is_file());
+    }
+
+    #[test]
+    fn restore_puts_the_baseline_back_and_clears_active() {
+        let layout = Layout::new("restore");
+        let dat = layout.root.join("dat");
+        fs::create_dir_all(dat.join("dd")).expect("dat");
+        let installed = dat.join("dd").join("x");
+        fs::write(&installed, b"mod bytes").expect("mod");
+
+        let baseline = layout.root.join("baseline").join("dd");
+        fs::create_dir_all(&baseline).expect("baseline");
+        fs::write(baseline.join("x"), b"vanilla bytes").expect("vanilla");
+
+        let target = crate::target::TargetId::of_path(&dat).expect("target");
+        fs::write(
+            layout.root.join("baseline").join(".umml-target.json"),
+            json!({"target_id": target.as_str()}).to_string(),
+        )
+        .expect("marker");
+        let meta = layout.root.join("meta");
+        fs::write(&meta, b"metadata").expect("meta");
+
+        // A restore reads the digest sidecar written when the baseline was captured.
+        let scope = crate::scope::DeploymentScope::current(&dat, &meta).expect("scope");
+        let vanilla_sha = crate::safety::sha256_file(&baseline.join("x")).expect("hash");
+        fs::write(
+            baseline.join("x.umml-sha256"),
+            json!({
+                "version": 1,
+                "sha256": vanilla_sha,
+                "captured_at": "0",
+                "target_id": scope.target().as_str(),
+                "metadata_fingerprint": scope.metadata().as_str(),
+            })
+            .to_string(),
+        )
+        .expect("digest");
+
+        let digest = crate::safety::sha256_file(&installed).expect("hash");
+        fs::write(
+            layout.root.join("active.json"),
+            json!({"version": 2, "target_id": target.as_str(),
+                   "files": {"dd/x": {"owner": "a", "sha256": digest}}})
+            .to_string(),
+        )
+        .expect("active");
+
+        let report = restore(&layout.root, &dat, &meta).expect("restore");
+        assert_eq!(report.restored, 1);
+        assert_eq!(fs::read(&installed).expect("read"), b"vanilla bytes");
+        assert!(
+            claims::read_active(&layout.root).expect("active").is_empty(),
+            "the manager must own nothing after a restore"
+        );
+    }
+
+    #[test]
+    fn restore_does_nothing_when_the_game_is_vanilla() {
+        let layout = Layout::new("restore-empty");
+        let dat = layout.root.join("dat");
+        fs::create_dir_all(&dat).expect("dat");
+        let meta = layout.root.join("meta");
+        fs::write(&meta, b"metadata").expect("meta");
+
+        let report = restore(&layout.root, &dat, &meta).expect("restore");
+        assert_eq!(report.restored, 0);
+        assert_eq!(report.installed, 0);
     }
 
     #[test]

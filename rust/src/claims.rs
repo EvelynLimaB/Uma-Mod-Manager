@@ -90,7 +90,8 @@ pub struct Claim {
 #[derive(Debug, Clone, Default)]
 pub struct Resolution {
     pub profile: String,
-    /// Sorted by target path; last enabled mod wins.
+    /// Sorted by target path. Two mods claiming one target is a blocker, never a
+    /// silent winner.
     pub claims: BTreeMap<String, Claim>,
     pub blockers: Vec<String>,
 }
