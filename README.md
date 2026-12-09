@@ -11,6 +11,19 @@
 > the reference build and is frozen. The rewrite under development is the Rust engine
 > in [`rust/`](rust/README.md) — build, tests and a reading order are documented there.
 
+## Download the Rust engine (Windows, Global)
+
+1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v)
+   and take the latest `umml-<version>-windows-x64-unsigned.zip`.
+2. Verify it against `SHA256SUMS.txt` (published next to the zip):
+   `Get-FileHash <zip> -Algorithm SHA256`.
+3. Unzip the whole package and run **`Run.cmd`**.
+4. Windows may warn that the publisher is unknown — the build is not code-signed.
+   `Run.cmd` explains what to do if the executable is blocked outright.
+
+Data lives in `%LOCALAPPDATA%\UMML Manager`; uninstalling means deleting the folder.
+Scope: Global server, Windows x64. Linux builds but is not polished.
+
 > Make installing mods safe and boring, and make creating mods easy enough that more people actually make them.
 
 - **Players** get installation detection, validated imports, automatic preparation, profiles, options, conflict explanations, verified deployment, restoration, and diagnostics.

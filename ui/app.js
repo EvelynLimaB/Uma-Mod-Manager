@@ -20,8 +20,7 @@ let state = {
   running: false,
   gameFound: false,
   updates: [],
-  manager: "",
-  dat: "",
+  manager: "",  dat: "",
   search: "",
   selectedId: null,
   discoverPage: 1,
@@ -29,6 +28,9 @@ let state = {
 
 const pending = new Map();
 let nextId = 1;
+// The first load tries to find the game once, so a new user does not have to click
+// "Find game" for something the program can do itself.
+let detectAttempted = false;
 
 function bridged() {
   return Boolean(window.ipc && window.ipc.postMessage);
@@ -885,8 +887,7 @@ async function load() {
     renderMods();
     if (state.mods.length) select(state.mods[0].id);
     return;
-  }
-  await loadSettings();
+  }  await loadSettings();
   const response = await call("library_summary", { profile: state.profile });
   if (response && response.ok) {
     const data = response.data;
@@ -915,6 +916,11 @@ async function load() {
     if (!state.gameFound) {
       document.getElementById("setup-text").textContent =
         "Set the game folder in Settings, or let the manager search your Steam libraries.";
+      // A first run should not require a click the program can do itself.
+      if (!detectAttempted) {
+        detectAttempted = true;
+        detectGame();
+      }
     }
     if (state.selectedId && !state.mods.some((mod) => mod.id === state.selectedId)) {
       state.selectedId = null;
