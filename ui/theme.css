@@ -36,6 +36,10 @@
 
 * { box-sizing: border-box; }
 
+/* The `hidden` attribute is a user-agent rule, so any class that sets `display`
+   beats it. Every panel that toggles visibility needs this to actually hide. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);

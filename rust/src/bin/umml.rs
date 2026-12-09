@@ -29,6 +29,7 @@ fn main() -> ExitCode {
     let mut id_override: Option<String> = None;
     let mut region = String::new();
     let mut json = false;
+    let mut dry_run = false;
     let mut page: u32 = 1;
     let mut limit: u32 = 10;
     let mut positional: Vec<String> = Vec::new();
@@ -39,7 +40,7 @@ fn main() -> ExitCode {
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
-            | "info" | "adopt" => command = argument,
+            | "info" | "adopt" | "launch" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -70,6 +71,7 @@ fn main() -> ExitCode {
                 region = arguments.get(index).cloned().unwrap_or_default();
             }
             "--json" => json = true,
+            "--dry-run" => dry_run = true,
             "--page" => {
                 index += 1;
                 page = arguments
@@ -103,8 +105,40 @@ fn main() -> ExitCode {
             print_help(&program_name());
             ExitCode::SUCCESS
         }
-        "detect" => match umml_core::ui_api::detect(&manager) {
+        "launch" => match umml_core::ui_api::launch(&manager, dry_run) {
             Ok(report) => {
+                if json {
+                    println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else if report.started {
+                    println!(
+                        "launching via {}{}",
+                        report.via,
+                        report
+                            .app_id
+                            .as_ref()
+                            .map(|id| format!(" (app {id})"))
+                            .unwrap_or_default()
+                    );
+                } else {
+                    println!(
+                        "would launch via {}{}: {}",
+                        report.via,
+                        report
+                            .app_id
+                            .as_ref()
+                            .map(|id| format!(" (app {id})"))
+                            .unwrap_or_default(),
+                        report.exe
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "detect" => match umml_core::ui_api::detect(&manager) {            Ok(report) => {
                 if json {
                     println!("{}", serde_json::to_string(&report).unwrap_or_default());
                 } else if report.found {
@@ -820,6 +854,7 @@ Usage
 
 Commands
   detect                 Find the game and record its paths
+  launch                 Start the game (through Steam when it knows the app id)
   install <id|name>      Download from the catalogue, import, prepare, enable
   import <path>          Import a folder or archive, then prepare it
   prepare <mod-id>       Prepare an already imported mod
@@ -844,6 +879,7 @@ Options
   --region <name>   Region filter, e.g. global
   --page <n>        Catalogue page, discover only
   --limit <n>       Results per page, discover only
+  --dry-run         launch only: say how it would start the game, do not start it
   --dat <path>      Asset archive, apply only
   --meta <path>     Metadata database, apply only
   --key <hex>       Metadata key, apply only; normally found automatically

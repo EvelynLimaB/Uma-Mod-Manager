@@ -115,6 +115,9 @@ if (new URLSearchParams(location.search).has("mock")) {
       } else if (request.cmd === "install") {
         state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280 });
         data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
+      } else if (request.cmd === "launch") {
+        window.__lastLaunch = request.args || {};
+        data = { app_id: "3224770", via: "steam", started: true };
       } else if (request.cmd === "plan") {
         data = {
           profile: request.args.profile,
@@ -559,6 +562,21 @@ async function loadSettings() {
 document.getElementById("theme-select").addEventListener("change", (event) => {
   document.documentElement.dataset.theme = event.target.value;
   call("settings_set", { theme: event.target.value });
+});
+
+document.getElementById("play").addEventListener("click", async () => {
+  const button = document.getElementById("play");
+  button.disabled = true;
+  const response = await call("launch");
+  button.disabled = false;
+  if (!response || !response.ok) {
+    resultText(`could not launch: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  resultText(
+    `launching via ${data.via}${data.app_id ? ` (app ${data.app_id})` : ""} — the game takes a moment`
+  );
 });
 
 for (const [element, key] of [["dat-path", "dat_path"], ["meta-path", "meta_path"], ["meta-key", "meta_key"]]) {

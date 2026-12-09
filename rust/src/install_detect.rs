@@ -165,6 +165,51 @@ fn fallback_locations() -> Vec<PathBuf> {
     candidates
 }
 
+/// The Steam app id for an install, found by matching `installdir` in the app
+/// manifests. `None` when the game was not installed by Steam.
+pub fn steam_app_id(game: &Path) -> Option<String> {
+    let folder = game.file_name()?.to_string_lossy().into_owned();
+
+    for root in steam_roots() {
+        for library in steam_libraries(&root) {
+            let steamapps = library.join("steamapps");
+            let Ok(entries) = std::fs::read_dir(&steamapps) else {
+                continue;
+            };
+            for entry in entries.filter_map(|entry| entry.ok()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("appmanifest_") || !name.ends_with(".acf") {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                    continue;
+                };
+                if installdir_matches(&text, &folder) {
+                    return Some(
+                        name.trim_start_matches("appmanifest_")
+                            .trim_end_matches(".acf")
+                            .to_string(),
+                    );
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whether a manifest declares `folder` as its install directory.
+fn installdir_matches(manifest: &str, folder: &str) -> bool {
+    manifest.lines().any(|line| {
+        line.trim_start().starts_with("\"installdir\"")
+            && line
+                .split('"')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .next_back()
+                == Some(folder)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +241,14 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn matches_installdir_whatever_the_spacing() {
+        let text = "\"AppState\"\n{\n\t\"appid\"\t\t\"3224770\"\n\t\"installdir\"\t\t\"UmamusumePrettyDerby\"\n}\n";
+        assert!(installdir_matches(text, "UmamusumePrettyDerby"));
+        assert!(!installdir_matches(text, "Umamusume"));
+        assert!(!installdir_matches("", "UmamusumePrettyDerby"));
     }
 
     #[test]

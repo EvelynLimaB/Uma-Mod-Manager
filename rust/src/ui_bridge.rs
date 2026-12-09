@@ -22,18 +22,7 @@ pub fn reply<T: Serialize>(id: Value, result: Result<T, UiError>) -> String {
 
 /// Refuse to write while the game is running, and refuse to guess.
 pub fn game_running() -> Result<bool, String> {
-    if std::env::consts::OS != "windows" {
-        return Ok(false);
-    }
-    let output = std::process::Command::new("tasklist")
-        .args(["/FO", "CSV", "/NH"])
-        .output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        return Err(format!("tasklist exited with {}", output.status));
-    }
-    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
-    Ok(text.contains("umamusume"))
+    ui_api::game_running().map_err(|error| error.to_string())
 }
 
 /// One request in, one JSON reply out. Never panics on bad input.
@@ -101,6 +90,10 @@ pub fn handle(manager: &Path, body: &str) -> String {
             let file_id = args.get("fileId").and_then(Value::as_i64);
             let key = args.get("key").and_then(Value::as_str);
             reply(id, ui_api::install(manager, mod_id, file_id, key))
+        }
+        "launch" => {
+            let dry_run = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
+            reply(id, ui_api::launch(manager, dry_run))
         }
         "remove" => {
             let mod_id = text_arg(&args, "id");

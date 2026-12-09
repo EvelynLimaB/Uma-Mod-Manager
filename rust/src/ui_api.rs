@@ -166,6 +166,115 @@ fn recorded_dat_path(manager: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the game process is running. Windows only; elsewhere it is false.
+pub fn game_running() -> Result<bool, UiError> {
+    if std::env::consts::OS != "windows" {
+        return Ok(false);
+    }
+    let output = std::process::Command::new("tasklist")
+        .args(["/FO", "CSV", "/NH"])
+        .output()?;
+    if !output.status.success() {
+        return Err(UiError::Invalid(format!(
+            "tasklist exited with {}",
+            output.status
+        )));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    Ok(text.contains("umamusume"))
+}
+
+#[derive(Debug, Serialize)]
+pub struct LaunchReport {
+    pub app_id: Option<String>,
+    pub exe: String,
+    pub via: String,
+    pub started: bool,
+}
+
+/// Launch the game, the way a manager should: through Steam when the app id is
+/// known, so the overlay and DRM see a normal launch.
+pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
+    if game_running()? {
+        return Err(UiError::Invalid("the game is already running".to_string()));
+    }
+    let game = game_root(manager).ok_or_else(|| {
+        UiError::Invalid(
+            "the game folder is not known. Run `detect`, or set the paths in Settings.".to_string(),
+        )
+    })?;
+    let exe = find_game_exe(&game).ok_or_else(|| {
+        UiError::Invalid(format!(
+            "no game executable in {}",
+            game.display()
+        ))
+    })?;
+    let app_id = crate::install_detect::steam_app_id(&game);
+    let via = if app_id.is_some() { "steam" } else { "exe" };
+
+    if !dry_run {
+        match &app_id {
+            Some(id) => {
+                std::process::Command::new("cmd")
+                    .args(["/c", "start", "", &format!("steam://rungameid/{id}")])
+                    .spawn()?;
+            }
+            None => {
+                std::process::Command::new(&exe)
+                    .current_dir(&game)
+                    .spawn()?;
+            }
+        }
+    }
+
+    Ok(LaunchReport {
+        app_id,
+        exe: exe.to_string_lossy().into_owned(),
+        via: via.to_string(),
+        started: !dry_run,
+    })
+}
+
+/// The game folder: detected, recorded, or derived from the asset path.
+fn game_root(manager: &Path) -> Option<PathBuf> {
+    if let Some(found) = crate::install_detect::find() {
+        return Some(found.game);
+    }
+    let settings = settings_get(manager).ok()?;
+    if let Some(path) = settings.get("game_path").and_then(Value::as_str) {
+        let path = PathBuf::from(path);
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+    let dat = settings.get("dat_path").and_then(Value::as_str)?;
+    // `<game>/UmamusumePrettyDerby_Data/Persistent/dat`
+    Path::new(dat).parent()?.parent()?.parent().map(Path::to_path_buf)
+}
+
+/// Prefer the game's own executable; reject the uninstaller.
+fn find_game_exe(game: &Path) -> Option<PathBuf> {
+    let named = game.join("UmamusumePrettyDerby.exe");
+    if named.is_file() {
+        return Some(named);
+    }
+    std::fs::read_dir(game)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .map(|extension| extension.eq_ignore_ascii_case("exe"))
+                    .unwrap_or(false)
+                && !path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_lowercase().contains("uninstall"))
+                    .unwrap_or(false)
+        })
+}
+
 /// The profile a command should use when none was given: the first one, or the
 /// name a fresh library will get.
 pub fn default_profile(manager: &Path) -> String {
