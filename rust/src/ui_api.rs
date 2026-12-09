@@ -226,8 +226,20 @@ pub fn open_metadata(manager: &Path, explicit: Option<&str>) -> Result<crate::me
             Err(error) => last_error = error.to_string(),
         }
     }
+    // Last resort: the key the project publishes. It is never trusted blindly —
+    // it is used only if it opens the database, and then remembered in settings so
+    // the next run works offline.
+    if let Ok(Some(published)) = crate::provider::fetch_keys() {
+        if let Ok(key) = crate::meta::MetadataKey::parse(&published) {
+            if let Ok(metadata) = crate::meta::Metadata::open(&path, &key) {
+                let _ = settings_set(manager, &json!({"meta_key": published}));
+                return Ok(metadata);
+            }
+        }
+    }
+
     Err(UiError::Invalid(format!(
-        "could not open the metadata with the configured or built-in key ({last_error}). \
+        "could not open the metadata with the configured, built-in or published key ({last_error}). \
          If the game was updated, set the new key in Settings."
     )))
 }

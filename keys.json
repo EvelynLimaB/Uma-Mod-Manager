@@ -1,0 +1,6 @@
+{
+  "global": "c753a5e8f5f78294f7fef57df4a14ffbf9a896cea1d4e09947e0d904e7fde8eaf0",
+  "japan": "9c2bab97bcf8c0c4f1a9ea7881a213f6c9ebf9d8d4c6a8e43ce5a259bde7e9fd",
+  "updated": "2026-12-08",
+  "note": "The game rotates these keys with maintenance. The manager never trusts this file blindly: a key is used only after it actually opens the metadata database. Update this file when the community publishes a new key."
+}

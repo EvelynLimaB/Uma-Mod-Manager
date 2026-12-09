@@ -108,8 +108,7 @@ fn client() -> Agent {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct FileEntry {
-    pub id: i64,
+pub struct FileEntry {    pub id: i64,
     pub name: String,
     pub size: i64,
     pub url: String,
@@ -181,6 +180,35 @@ pub fn download(url: &str, destination: &Path, limit: u64) -> Result<u64, String
     Ok(copied)
 }
 
+/// Where the project publishes the current metadata keys. Kept in this repository
+/// so a rotation can be fixed without shipping a new build.
+pub const KEYS_URL: &str =
+    "https://raw.githubusercontent.com/EvelynLimaB/Uma-Mod-Manager/main/keys.json";
+
+/// Parse the published key file. Only the Global key matters to this build.
+pub fn parse_keys(body: &str) -> Option<String> {
+    let document: Value = serde_json::from_str(body).ok()?;
+    document
+        .get("global")
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+}
+
+/// Fetch the published key. The caller must still prove it opens the database.
+pub fn fetch_keys() -> Result<Option<String>, String> {
+    let mut response = client()
+        .get(KEYS_URL)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| error.to_string())?;
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    Ok(parse_keys(&body))
+}
+
 /// Percent-encode a query string; only what the provider needs.
 fn encode(value: &str) -> String {    let mut output = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -218,6 +246,14 @@ mod tests {
         assert_eq!(entries[0].author, "tatara_hisoka");
         assert_eq!(entries[0].downloads, 1234);
         assert_eq!(entries[0].category, "Skins");
+    }
+
+    #[test]
+    fn parses_the_published_keys() {
+        let body = r#"{"global": " ABC ", "japan": "def"}"#;
+        assert_eq!(parse_keys(body), Some("abc".to_string()));
+        assert_eq!(parse_keys("{}"), None);
+        assert_eq!(parse_keys("not json"), None);
     }
 
     #[test]
