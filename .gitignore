@@ -76,3 +76,6 @@ downloads/
 extractor-inbox/
 *.part
 *.tmp
+
+# cargo-mutants output
+rust/mutants.out/
