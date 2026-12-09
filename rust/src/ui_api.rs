@@ -352,6 +352,7 @@ pub struct ClaimView {
     pub target: String,
     pub mod_id: String,
     pub version: String,
+    pub sha256: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -372,6 +373,7 @@ impl From<Resolution> for PlanView {
                     target,
                     mod_id: claim.mod_id,
                     version: claim.mod_version,
+                    sha256: claim.sha256,
                 })
                 .collect(),
             blockers: resolution.blockers,

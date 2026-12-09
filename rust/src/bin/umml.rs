@@ -375,27 +375,15 @@ fn main() -> ExitCode {
             }
 
             if json && command == "plan" {
-                let claims: serde_json::Map<String, serde_json::Value> = resolution
-                    .claims
-                    .iter()
-                    .map(|(relative, claim)| {
-                        (
-                            relative.clone(),
-                            serde_json::json!({
-                                "mod_id": claim.mod_id.clone(),
-                                "version": claim.mod_version.clone(),
-                                "sha256": claim.sha256.clone(),
-                            }),
-                        )
-                    })
-                    .collect();
-                println!(
-                    "{}",
-                    serde_json::json!({
-                        "profile": resolution.profile,
-                        "claims": serde_json::Value::Object(claims),
-                    })
-                );
+                // Same shape the window's bridge answers, so a script and the UI
+                // consume one format instead of two.
+                match umml_core::ui_api::plan(&manager, &profile, &region) {
+                    Ok(view) => println!("{}", serde_json::to_string(&view).unwrap_or_default()),
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
             }
 
             if command == "apply" {
