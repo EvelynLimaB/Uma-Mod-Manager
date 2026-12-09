@@ -151,6 +151,15 @@ pub fn library_summary(
     })
 }
 
+/// The profile a command should use when none was given: the first one, or the
+/// name a fresh library will get.
+pub fn default_profile(manager: &Path) -> String {
+    claims::load_profiles(manager)
+        .ok()
+        .and_then(|profiles| profiles.first().map(|profile| profile.name.clone()))
+        .unwrap_or_else(|| "Default".to_string())
+}
+
 #[derive(Debug, Serialize)]
 pub struct DetectReport {
     pub found: bool,
@@ -740,6 +749,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn default_profile_falls_back_and_prefers_the_first() {
+        let layout = Layout::new("default-profile");
+        assert_eq!(default_profile(&layout.root), "Default");
+
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Ranked", "enabled": []}, {"name": "Vanilla"}]})
+                .to_string(),
+        )
+        .expect("profiles");
+        assert_eq!(default_profile(&layout.root), "Ranked");
     }
 
     #[test]

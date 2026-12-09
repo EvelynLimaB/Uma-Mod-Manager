@@ -234,3 +234,13 @@ groups, no packaging yet.
   change — restart it.
 - JSON written by other tools may carry a UTF-8 BOM (PowerShell does); every
   reader goes through `safety::read_text`, which strips it.
+- On this machine (2026-12-08), a *copy* of the built binary is refused by
+  Windows with `ERROR_ACCESS_DENIED` while the same file built in place runs.
+  Measured: not ACL, not path, not volume, not size, not name, not hash (a fresh
+  build blocked as well); not AppLocker, SRP, IFEO or SmartScreen; Defender
+  exclusions (path and Exploit Guard) and disabling Block At First Sight did not
+  change it; `umml_ui.exe` and `fixture_runner.exe` built beside it ran fine.
+  Escape used: build straight into the folder with
+  `cargo build --target-dir <dir>`; cargo-produced binaries there run.
+  Consequence for shipping: an unsigned 9.6 MB binary can be silently denied by
+  a user's machine, with no message from our code. Code signing is the real fix.

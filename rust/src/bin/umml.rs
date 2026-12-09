@@ -29,6 +29,8 @@ fn main() -> ExitCode {
     let mut id_override: Option<String> = None;
     let mut region = String::new();
     let mut json = false;
+    let mut page: u32 = 1;
+    let mut limit: u32 = 10;
     let mut positional: Vec<String> = Vec::new();
 
     let mut index = 0;
@@ -36,7 +38,9 @@ fn main() -> ExitCode {
         let argument = arguments[index].clone();
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
-            | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" => command = argument,
+            | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile" => {
+                command = argument
+            }
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -67,6 +71,20 @@ fn main() -> ExitCode {
                 region = arguments.get(index).cloned().unwrap_or_default();
             }
             "--json" => json = true,
+            "--page" => {
+                index += 1;
+                page = arguments
+                    .get(index)
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(1);
+            }
+            "--limit" => {
+                index += 1;
+                limit = arguments
+                    .get(index)
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(10);
+            }
             other if !other.starts_with("--") => positional.push(other.to_string()),
             other => {
                 eprintln!("unknown argument: {other}");
@@ -83,7 +101,7 @@ fn main() -> ExitCode {
 
     match command.as_str() {
         "help" => {
-            print_help();
+            print_help(&program_name());
             ExitCode::SUCCESS
         }
         "detect" => match umml_core::ui_api::detect(&manager) {
@@ -109,11 +127,7 @@ fn main() -> ExitCode {
                 eprintln!("{} needs a mod id", command);
                 return ExitCode::from(2);
             };
-            let profile = if profile.trim().is_empty() {
-                "Default".to_string()
-            } else {
-                profile.clone()
-            };
+            let profile = umml_core::ui_api::default_profile(&manager);
             let wanted = command == "enable";
             match umml_core::ui_api::set_enabled(&manager, &profile, &mod_id, wanted) {
                 Ok(value) => {
@@ -129,10 +143,61 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "profile" => {
+            let action = positional.first().map(String::as_str).unwrap_or("list");
+            match action {
+                "list" => match umml_core::ui_api::library_summary(&manager, None) {
+                    Ok(summary) => {
+                        if summary.profiles.is_empty() {
+                            println!(
+                                "no profile yet — one is created automatically when you install or import a mod"
+                            );
+                        } else {
+                            for name in &summary.profiles {
+                                println!(
+                                    "{}{}",
+                                    name,
+                                    if name == &summary.profile { "  (default)" } else { "" }
+                                );
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        ExitCode::FAILURE
+                    }
+                },
+                "create" => {
+                    let Some(name) = positional.get(1) else {
+                        eprintln!("profile create needs a name");
+                        return ExitCode::from(2);
+                    };
+                    match umml_core::ui_api::create_profile(&manager, name) {
+                        Ok(name) => {
+                            println!("profile {name} created");
+                            ExitCode::SUCCESS
+                        }
+                        Err(error) => {
+                            eprintln!("error: {error}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                other => {
+                    eprintln!("unknown profile action: {other}. Use `profile list` or `profile create <name>`.");
+                    ExitCode::from(2)
+                }
+            }
+        }
         "usage" => match umml_core::ui_api::usage(&manager) {
             Ok(entries) => {
                 if json {
                     println!("{}", serde_json::to_string(&entries).unwrap_or_default());
+                } else if entries.is_empty() {
+                    // Empty output is indistinguishable from a command that did
+                    // nothing. Say the zero out loud.
+                    println!("0 mod(s) · 0 B · 0 orphan(s)");
                 } else {
                     for entry in &entries {
                         println!(
@@ -179,9 +244,48 @@ fn main() -> ExitCode {
             }
         },
         "install" => {
-            let Some(mod_id) = positional.first().and_then(|value| value.parse::<i64>().ok()) else {
-                eprintln!("install needs a submission id");
+            // Accept an id or a name: the id only comes from the catalogue, and a
+            // user who has the name should not be sent back to search for it.
+            let Some(wanted) = positional.first().cloned() else {
+                eprintln!(
+                    "install needs a submission id or name. Find one with `{} discover <term>`.",
+                    program_name()
+                );
                 return ExitCode::from(2);
+            };
+            let mod_id = match wanted.parse::<i64>() {
+                Ok(id) => id,
+                Err(_) => match umml_core::provider::browse(1, 25, &wanted, "updated") {
+                    Ok(matches) if matches.is_empty() => {
+                        eprintln!("no submission matches \"{wanted}\". Try `umml discover <term>`.");
+                        return ExitCode::FAILURE;
+                    }
+                    // The search is fuzzy (it also matches the submitter and the
+                    // description), so an exact title wins before asking the user
+                    // to choose an id.
+                    Ok(matches) => {
+                        let exact: Vec<_> = matches
+                            .iter()
+                            .filter(|entry| entry.name.eq_ignore_ascii_case(wanted.trim()))
+                            .collect();
+                        if exact.len() == 1 {
+                            exact[0].id
+                        } else if matches.len() == 1 {
+                            matches[0].id
+                        } else {
+                            eprintln!("several submissions match \"{wanted}\":");
+                            for entry in &matches {
+                                eprintln!("  {:<8}  {}  ({})", entry.id, entry.name, entry.author);
+                            }
+                            eprintln!("install one of these ids");
+                            return ExitCode::from(2);
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                },
             };
             let file_id = positional.get(1).and_then(|value| value.parse::<i64>().ok());
             match umml_core::ui_api::install(&manager, mod_id, file_id, key.as_deref()) {
@@ -202,22 +306,41 @@ fn main() -> ExitCode {
                 }
             }
         }
-        "discover" => match umml_core::provider::browse(1, 10, "", "updated") {
-            Ok(entries) => {
-                if json {
-                    println!("{}", serde_json::to_string(&entries).unwrap_or_default());
-                } else {
-                    for entry in &entries {
-                        println!("{}\t{}\t{}\t{}", entry.id, entry.author, entry.downloads, entry.name);
+        "discover" => {
+            // The term the user typed must reach the provider: a search that
+            // answers every query with the same list is worse than no search.
+            let query = positional.first().cloned().unwrap_or_default();
+            match umml_core::provider::browse(page, limit, &query, "updated") {
+                Ok(entries) => {
+                    if json {
+                        println!("{}", serde_json::to_string(&entries).unwrap_or_default());
+                    } else if entries.is_empty() {
+                        println!("no submission matches \"{query}\"");
+                    } else {
+                        println!(
+                            "{:<8}  {:<20}  {:>9}  {}",
+                            "id", "author", "downloads", "name"
+                        );
+                        for entry in &entries {
+                            println!(
+                                "{:<8}  {:<20}  {:>9}  {}",
+                                entry.id, entry.author, entry.downloads, entry.name
+                            );
+                        }
+                        println!(
+                            "{} result(s), page {page} — next page with --page {}",
+                            entries.len(),
+                            page + 1
+                        );
                     }
+                    ExitCode::SUCCESS
                 }
-                ExitCode::SUCCESS
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
             }
-            Err(error) => {
-                eprintln!("error: {error}");
-                ExitCode::FAILURE
-            }
-        },
+        }
         "selftest" => {
             let checks = umml_core::ui_bridge::audit(&manager);
             let mut failed = 0usize;
@@ -342,9 +465,26 @@ fn main() -> ExitCode {
             }
         }
         "plan" | "apply" => {
-            if profile.is_empty() {
-                eprintln!("--profile is required");
-                return ExitCode::from(2);
+            // `help` promises a default profile; erroring here contradicts it.
+            let profile = if profile.trim().is_empty() {
+                umml_core::ui_api::default_profile(&manager)
+            } else {
+                profile.clone()
+            };
+            if command == "plan" && !manager.join("mods.json").is_file() {
+                // A fresh library is not an error. Say what it is and what to do.
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({"profile": profile, "claims": [], "blockers": []})
+                    );
+                } else {
+                    println!(
+                        "the library is empty — nothing to plan.\n\
+                         Install a mod with `umml install <id|name>` or `umml import <path>`."
+                    );
+                }
+                return ExitCode::SUCCESS;
             }
             let resolution = match resolve(&manager, &profile, &region) {
                 Ok(value) => value,
@@ -453,36 +593,56 @@ fn main() -> ExitCode {
         }
         "" => {
             eprintln!(
-                "a command is required. Run `umml help` for the list, or `umml detect` to start."
+                "a command is required. Run `{} help` for the list, or `{} detect` to start.",
+                program_name(),
+                program_name()
             );
             ExitCode::from(2)
         }
         other => {
-            eprintln!("unknown command: {other}. Run `umml help` for the list.");
+            eprintln!(
+                "unknown command: {other}. Run `{} help` for the list.",
+                program_name()
+            );
             ExitCode::from(2)
         }
     }
 }
 
+/// The name this process was started as, so hints match what the user typed.
+fn program_name() -> String {
+    env::args_os()
+        .next()
+        .and_then(|path| {
+            Path::new(&path)
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "umml".to_string())
+}
+
 /// Everything a first-time user needs, discovered without a document.
-fn print_help() {
+fn print_help(name: &str) {
     println!(
         "\
 Uma Mod Manager — player-side mod manager for Umamusume Pretty Derby (Global)
 
 Usage
-  umml <command> [options]
+  {name} <command> [options]
 
 Commands
   detect                 Find the game and record its paths
-  install <submission>   Download from the catalogue, import, prepare, enable
+  install <id|name>      Download from the catalogue, import, prepare, enable
   import <path>          Import a folder or archive, then prepare it
   prepare <mod-id>       Prepare an already imported mod
-  discover [query]       List catalogue entries
+  discover [query]       Search the catalogue; --page and --limit page through it
   plan                   Show what the selected profile installs
   apply                  Write the profile to the game (the game must be closed)
   enable <mod-id>        Enable a mod in the selected profile
   disable <mod-id>       Disable a mod in the selected profile
+  profile list           Show profiles
+  profile create <name>  Create an empty profile
   usage                  Disk used by each mod, and orphans
   delete <mod-id>        Delete a mod's files and its registry entry
   clean                  Delete directories the registry no longer references
@@ -491,8 +651,10 @@ Commands
 
 Options
   --manager <dir>   Manager folder (default: %LOCALAPPDATA%\\UMML Manager)
-  --profile <name>  Profile to use (default: Default)
+  --profile <name>  Profile to use (default: the first profile, or Default)
   --region <name>   Region filter, e.g. global
+  --page <n>        Catalogue page, discover only
+  --limit <n>       Results per page, discover only
   --dat <path>      Asset archive, apply only
   --meta <path>     Metadata database, apply only
   --key <hex>       Metadata key, apply only; normally found automatically

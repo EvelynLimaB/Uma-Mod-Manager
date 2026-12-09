@@ -302,6 +302,9 @@ fn manifest_in(root: &Path) -> Option<PathBuf> {
 
 /// A mod root is a folder with a manifest, or a folder with exactly one child
 /// folder that has one (archives usually wrap the mod in a directory).
+///
+/// The failure names what is inside instead of an extraction directory the user
+/// can never find: the folder is deleted as soon as the import fails.
 fn find_mod_root(folder: &Path) -> Result<PathBuf, ImportError> {
     if manifest_in(folder).is_some() {
         return Ok(folder.to_path_buf());
@@ -314,10 +317,41 @@ fn find_mod_root(folder: &Path) -> Result<PathBuf, ImportError> {
     if children.len() == 1 && manifest_in(&children[0]).is_some() {
         return Ok(children[0].clone());
     }
-    Err(ImportError::NotAMod(format!(
-        "{} has no manifest and no single mod root",
-        folder.display()
-    )))
+
+    let mut names: Vec<String> = fs::read_dir(folder)?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() {
+                format!("{name}/")
+            } else {
+                name
+            }
+        })
+        .collect();
+    names.sort();
+    let shown: Vec<String> = names.iter().take(8).cloned().collect();
+    let extra = if names.len() > shown.len() {
+        format!(" and {} more", names.len() - shown.len())
+    } else {
+        String::new()
+    };
+
+    let installer = names.len() == 1
+        && names[0].to_ascii_lowercase().ends_with(".exe");
+    Err(ImportError::NotAMod(if names.is_empty() {
+        "the package is empty".to_string()
+    } else if installer {
+        format!(
+            "`{}` is a Windows installer, not a mod folder — a mod is a folder with setting.json",
+            names[0]
+        )
+    } else {
+        format!(
+            "no setting.json at the top nor in a single subfolder; the package contains: {}{extra}",
+            shown.join(", ")
+        )
+    }))
 }
 
 /// Lowercase, filesystem-safe id; the reference build does the same.
@@ -405,6 +439,18 @@ mod tests {
             import_folder(&layout.manager, &layout.root.join("wrap"), None).expect("import");
         assert_eq!(imported.id, "nested");
         assert_eq!(imported.version, "2");
+    }
+
+    #[test]
+    fn refuses_an_installer_and_says_so() {
+        let layout = Layout::new("installer");
+        layout.write("mod/umpd darkmode v1.1.exe", b"MZ");
+
+        let error = import_folder(&layout.manager, &layout.root.join("mod"), None)
+            .expect_err("an installer is not a mod");
+        let message = error.to_string();
+        assert!(message.contains("Windows installer"), "{message}");
+        assert!(!message.contains("import-"), "must not name the temporary folder: {message}");
     }
 
     #[test]

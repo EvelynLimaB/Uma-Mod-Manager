@@ -7,6 +7,12 @@
 #
 #   pwsh -File scripts/user-journey.ps1
 #   pwsh -File scripts/user-journey.ps1 -ModId 638345 -Keep
+#   pwsh -File scripts/user-journey.ps1 -Binary <path-to-umml.exe>
+#
+# On a machine whose security policy refuses unsigned binaries copied outside
+# their build folder, build straight into a writable folder and pass -Binary:
+#   cargo build --release --bin umml --target-dir <dir>
+#   pwsh -File scripts/user-journey.ps1 -Binary <dir>\release\umml.exe
 #
 # Exit code 0 means every step held. Anything else names the step that failed.
 

@@ -61,24 +61,43 @@ pub fn parse_catalog(body: &str) -> Result<Vec<CatalogEntry>, String> {
         .collect())
 }
 
-/// Browse the Global hub. Blocking on purpose: the caller runs it off the UI
-/// thread.
-pub fn browse(page: u32, per_page: u32, query: &str, sort: &str) -> Result<Vec<CatalogEntry>, String> {
+/// The catalogue URL for one page. Split out so paging can be tested without a
+/// network call.
+///
+/// `Mod/Index` does not filter by name: `_sSearchString` is accepted and
+/// ignored there, which makes a search look like it works while returning the
+/// same list. Searching is a different endpoint, `Util/Search/Results`.
+pub fn catalog_url(page: u32, per_page: u32, sort: &str) -> String {
     let order = match sort {
         "newest" => "_tsDateAdded,DESC",
         "popular" => "_nLikeCount,DESC",
         "downloads" => "_nDownloadCount,DESC",
         _ => "_tsDateModified,DESC",
     };
-    let mut url = format!(
+    format!(
         "https://gamebanana.com/apiv11/Mod/Index?_aFilters%5BGeneric_Game%5D={GLOBAL_GAME_ID}\
          &_nPage={page}&_nPerpage={per_page}&_sOrderBy={order}\
          &_csvProperties=_idRow,_sName,_aSubmitter,_nDownloadCount,_aRootCategory"
-    );
-    if !query.trim().is_empty() {
-        url.push_str("&_sSearchString=");
-        url.push_str(&encode(query.trim()));
-    }
+    )
+}
+
+/// The search URL. `_idGameRow` is the game filter here, not `_aFilters`.
+pub fn search_url(query: &str, page: u32, per_page: u32) -> String {
+    format!(
+        "https://gamebanana.com/apiv11/Util/Search/Results?_sSearchString={}\
+         &_idGameRow={GLOBAL_GAME_ID}&_sModelName=Mod&_nPerpage={per_page}&_nPage={page}",
+        encode(query.trim())
+    )
+}
+
+/// Browse the Global hub, or search it when a term is given. Blocking on
+/// purpose: the caller runs it off the UI thread.
+pub fn browse(page: u32, per_page: u32, query: &str, sort: &str) -> Result<Vec<CatalogEntry>, String> {
+    let url = if query.trim().is_empty() {
+        catalog_url(page, per_page, sort)
+    } else {
+        search_url(query, page, per_page)
+    };
 
     let mut response = client()
         .get(&url)
@@ -246,6 +265,25 @@ mod tests {
         assert_eq!(entries[0].author, "tatara_hisoka");
         assert_eq!(entries[0].downloads, 1234);
         assert_eq!(entries[0].category, "Skins");
+    }
+
+    #[test]
+    fn catalog_url_pages_without_pretending_to_search() {
+        let url = catalog_url(2, 7, "updated");
+        assert!(url.contains("_nPage=2"), "{url}");
+        assert!(url.contains("_nPerpage=7"), "{url}");
+        assert!(url.contains(&GLOBAL_GAME_ID.to_string()), "{url}");
+        assert!(!url.contains("_sSearchString"), "Mod/Index ignores it: {url}");
+    }
+
+    #[test]
+    fn search_url_uses_the_endpoint_that_actually_filters() {
+        let url = search_url("dad rudolf", 2, 7);
+        assert!(url.contains("Util/Search/Results"), "{url}");
+        assert!(url.contains("_sSearchString=dad+rudolf"), "{url}");
+        assert!(url.contains("_sModelName=Mod"), "{url}");
+        assert!(url.contains("_idGameRow=22548"), "{url}");
+        assert!(url.contains("_nPage=2"), "{url}");
     }
 
     #[test]
