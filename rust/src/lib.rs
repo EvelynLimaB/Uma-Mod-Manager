@@ -11,6 +11,7 @@ pub mod claims;
 pub mod deploy;
 pub mod diagnose;
 pub mod journal;
+pub mod meta;
 pub mod recovery;
 pub mod safety;
 pub mod scope;

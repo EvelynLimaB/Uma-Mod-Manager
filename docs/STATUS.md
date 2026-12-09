@@ -27,6 +27,7 @@ trust memory over this file.
 | `deploy` | capture/restore on disk, ownership check in the restore path |
 | `diagnose` | read-only attribution and orphan detection, injected metadata index |
 | `claims` | reads the reference library (`mods.json`, `profiles.json`, prepared paths) |
+| `meta` | encrypted metadata via SQLite3MC; key from configuration, not code; asset path → `(bundle, key)`; a stale key is reported as such |
 | `apply` | `apply_empty` and `apply_claims`: snapshot, baselines, verified copy, journal, active state |
 | `bin/umml` | `plan` / `apply`, `--json`, refuses while the game runs |
 | `bin/fixture_runner` | materialises fixtures, runs operations, compares expectations |
