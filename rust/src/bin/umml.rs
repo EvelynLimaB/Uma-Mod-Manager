@@ -39,7 +39,7 @@ fn main() -> ExitCode {
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
-            | "info" => command = argument,
+            | "info" | "adopt" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -318,8 +318,52 @@ fn main() -> ExitCode {
             }
         }
         "clean" => match umml_core::ui_api::clean_orphans(&manager) {
-            Ok((removed, freed)) => {
-                println!("removed {removed} orphan(s) — {} MB freed", freed / (1024 * 1024));
+            Ok(report) => {
+                for id in &report.adopted.ids {
+                    println!("adopted {id} (was on disk, not in the registry)");
+                }
+                if !report.adopted.failed.is_empty() {
+                    for failure in &report.adopted.failed {
+                        eprintln!("could not prepare {failure}");
+                    }
+                }
+                if !report.kept.is_empty() {
+                    eprintln!(
+                        "kept {} folder(s) that still look like mods: {}",
+                        report.kept.len(),
+                        report.kept.join(", ")
+                    );
+                }
+                println!(
+                    "removed {} item(s) — {} freed",
+                    report.removed,
+                    human_bytes(report.freed)
+                );
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "adopt" => match umml_core::ui_api::adopt(&manager) {
+            Ok(report) => {
+                if report.ids.is_empty() {
+                    println!("nothing to adopt: every folder in sources is registered");
+                } else {
+                    for id in &report.ids {
+                        println!("adopted {id}");
+                    }
+                }
+                if !report.prepared_with {
+                    eprintln!(
+                        "targets were not prepared: the metadata could not be opened. Run `{} detect` or set the key.",
+                        program_name()
+                    );
+                }
+                for failure in &report.failed {
+                    eprintln!("could not prepare {failure}");
+                }
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -789,7 +833,8 @@ Commands
   info <mod-id>          Show one mod: source, targets, prepared path, profiles
   usage                  Disk used by each mod, and orphans
   delete <mod-id>        Delete a mod's files and its registry entry
-  clean                  Delete directories the registry no longer references
+  clean                  Adopt unregistered mod folders, delete what is not a mod
+  adopt                  Register mod folders that exist on disk but not in the registry
   selftest               Read-only audit of the library and settings
   help                   This text
 

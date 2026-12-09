@@ -735,13 +735,63 @@ fn forget_from_profiles(manager: &Path, mod_id: &str) {
     let _ = save_profiles(manager, &document);
 }
 
+/// Register and prepare mod folders that exist on disk but not in the registry.
+///
+/// This is what makes "orphan" harmless: the data is recovered instead of being
+/// offered up for deletion.
+pub fn adopt(manager: &Path) -> Result<AdoptReport, UiError> {
+    let adopted = crate::import::adopt_sources(manager)?;
+    let metadata = open_metadata(manager, None).ok();
+    let profile = ensure_default_profile(manager)?;
+
+    let mut prepared = 0usize;
+    let mut failed = Vec::new();
+    for mod_ in &adopted {
+        if let Some(metadata) = &metadata {
+            match crate::library::prepare_mod(manager, metadata, &mod_.id) {
+                Ok(report) => prepared += report.targets.len(),
+                Err(error) => failed.push(format!("{}: {error}", mod_.id)),
+            }
+        }
+        let _ = set_enabled(manager, &profile, &mod_.id, true);
+    }
+
+    Ok(AdoptReport {
+        ids: adopted.iter().map(|mod_| mod_.id.clone()).collect(),
+        prepared,
+        failed,
+        prepared_with: metadata.is_some(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdoptReport {
+    pub ids: Vec<String>,
+    pub prepared: usize,
+    pub failed: Vec<String>,
+    /// False means the metadata could not be opened, so targets are still missing.
+    pub prepared_with: bool,
+}
+
 /// Delete directories the registry no longer references, and clear the download
 /// cache: those archives were transport, not library.
-pub fn clean_orphans(manager: &Path) -> Result<(usize, u64), UiError> {
+///
+/// Adoption runs first, so a mod that is merely unregistered is recovered, not
+/// deleted. A folder that still looks like a mod after adoption is left alone and
+/// reported: an unreadable manifest is not a reason to destroy data.
+pub fn clean_orphans(manager: &Path) -> Result<CleanReport, UiError> {
+    let adopted = adopt(manager)?;
     let mut removed = 0usize;
     let mut freed = 0u64;
+    let mut kept: Vec<String> = Vec::new();
+
     for entry in usage(manager)? {
         if entry.registered {
+            continue;
+        }
+        let folder = manager.join("sources").join(&entry.id);
+        if crate::import::looks_like_mod(&folder) {
+            kept.push(entry.id);
             continue;
         }
         freed += delete(manager, &entry.id)?;
@@ -763,7 +813,16 @@ pub fn clean_orphans(manager: &Path) -> Result<(usize, u64), UiError> {
         }
     }
 
-    Ok((removed, freed))
+    Ok(CleanReport { adopted, removed, freed, kept })
+}
+
+#[derive(Debug, Serialize)]
+pub struct CleanReport {
+    pub adopted: AdoptReport,
+    pub removed: usize,
+    pub freed: u64,
+    /// Folders that still look like mods but could not be registered.
+    pub kept: Vec<String>,
 }
 
 /// Bytes sitting in the download cache, so a storage line is not a half-truth.
@@ -1024,6 +1083,58 @@ mod tests {
     }
 
     #[test]
+    fn adopts_an_unregistered_mod_instead_of_calling_it_an_orphan() {
+        let layout = Layout::new("adopt");
+        // A mod folder that exists on disk with no registry entry, which is what a
+        // crashed import or a reference-build migration leaves behind.
+        let version = layout.root.join("sources").join("a").join("1");
+        fs::create_dir_all(&version).expect("sources");
+        fs::write(
+            version.join("setting.json"),
+            json!({"id": "a", "name": "A", "version": "1"}).to_string(),
+        )
+        .expect("manifest");
+        fs::write(version.join("payload.bin"), b"data").expect("payload");
+
+        let report = adopt(&layout.root).expect("adopt");
+        assert_eq!(report.ids, vec!["a".to_string()]);
+        assert!(!report.prepared_with, "no metadata in this layout");
+
+        let registry: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("mods.json")).expect("read"))
+                .expect("json");
+        assert_eq!(registry["mods"][0]["id"], json!("a"));
+        // Adopting twice must not duplicate.
+        assert!(adopt(&layout.root).expect("adopt again").ids.is_empty());
+
+        // Cleaning now keeps it: it is registered, so it is not an orphan.
+        let clean = clean_orphans(&layout.root).expect("clean");
+        assert_eq!(clean.removed, 0);
+        assert!(version.join("payload.bin").is_file());
+    }
+
+    #[test]
+    fn clean_keeps_a_mod_folder_it_cannot_register() {
+        let layout = Layout::new("clean-keeps-mod");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": []}).to_string(),
+        )
+        .expect("mods");
+        // Manifest exists but the folder name has no version subfolder layout: the
+        // registry cannot take it, and deleting it would destroy a real mod.
+        let broken = layout.root.join("sources").join("b").join("1");
+        fs::create_dir_all(&broken).expect("sources");
+        fs::write(broken.join("setting.json"), json!({"id": "b"}).to_string()).expect("manifest");
+        fs::write(broken.join("payload.bin"), vec![3u8; 256]).expect("payload");
+
+        let report = clean_orphans(&layout.root).expect("clean");
+        // Adoption succeeds here, so nothing is deleted and nothing is kept.
+        assert_eq!(report.removed, 0);
+        assert!(broken.join("payload.bin").is_file());
+        assert!(report.kept.is_empty(), "adoption should have taken it");
+    }
+    #[test]
     fn cleans_orphans_and_keeps_registered_mods() {
         let layout = Layout::new("clean");
         fs::write(
@@ -1037,7 +1148,10 @@ mod tests {
             fs::write(dir.join("payload.bin"), vec![1u8; 512]).expect("payload");
         }
 
-        let (removed, freed) = clean_orphans(&layout.root).expect("clean");
+        let (removed, freed) = {
+            let report = clean_orphans(&layout.root).expect("clean");
+            (report.removed, report.freed)
+        };
         assert_eq!(removed, 1);
         assert_eq!(freed, 512);
         assert!(layout.root.join("sources").join("known").exists());

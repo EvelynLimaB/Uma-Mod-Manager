@@ -46,8 +46,10 @@ fn log_line(manager: &Path, request: &str, response: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
-    let command: String = request.chars().take(120).collect();
-    let outcome: String = response.chars().take(400).collect();
+    let command: String = request.chars().take(200).collect();
+    // Long enough to hold a library summary: a log that truncates the answer
+    // sends the reader back to the debugger.
+    let outcome: String = response.chars().take(4000).collect();
     let _ = writeln!(file, "{stamp} {command} -> {outcome}");
 }
 

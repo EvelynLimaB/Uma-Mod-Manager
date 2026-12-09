@@ -144,8 +144,7 @@ pub fn import_folder(
 
 /// Add the imported version to the registry. The reference build does the same,
 /// and without it the mod exists on disk but cannot be resolved.
-fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {
-    let path = manager.join("mods.json");
+fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {    let path = manager.join("mods.json");
     let mut document: Value = if path.is_file() {
         serde_json::from_str(&read_text(&path)?)?
     } else {
@@ -176,6 +175,94 @@ fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {
 }
 
 /// Import a zip or 7z archive by extracting it and importing the result.
+/// Whether a folder holds a mod manifest at its top or one level down.
+pub fn looks_like_mod(folder: &Path) -> bool {
+    if manifest_in(folder).is_some() {
+        return true;
+    }
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .any(|path| path.is_dir() && manifest_in(&path).is_some())
+}
+
+/// Register mod folders that already exist in `sources` but are missing from the
+/// registry: after a crash, or after a migration from the reference build.
+///
+/// Nothing is copied. The newest version folder with a manifest wins. This is the
+/// difference between "orphan" and "lost": the data is still the mod.
+pub fn adopt_sources(manager: &Path) -> Result<Vec<ImportedMod>, ImportError> {
+    let sources = manager.join("sources");
+    let mut adopted = Vec::new();
+    let Ok(entries) = fs::read_dir(&sources) else {
+        return Ok(adopted);
+    };
+
+    let mut ids: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+
+    for id in ids {
+        if is_registered(manager, &id)? {
+            continue;
+        }
+        let base = sources.join(&id);
+        let Ok(versions) = fs::read_dir(&base) else {
+            continue;
+        };
+        let mut folders: Vec<PathBuf> = versions
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir() && manifest_in(path).is_some())
+            .collect();
+        folders.sort();
+        let Some(root) = folders.pop() else {
+            continue;
+        };
+
+        let manifest_path = manifest_in(&root).expect("checked just above");
+        let manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+        let name = manifest
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(&id)
+            .to_string();
+        let version = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "0".to_string());
+
+        let imported = ImportedMod { id, name, version, source_path: root };
+        register(manager, &imported)?;
+        adopted.push(imported);
+    }
+
+    Ok(adopted)
+}
+
+fn is_registered(manager: &Path, id: &str) -> Result<bool, ImportError> {
+    let path = manager.join("mods.json");
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let text = crate::safety::read_text(&path)?;
+    let document: Value = serde_json::from_str(&text)?;
+    Ok(document
+        .get("mods")
+        .and_then(Value::as_array)
+        .map(|mods| {
+            mods.iter()
+                .any(|item| item.get("id").and_then(Value::as_str) == Some(id))
+        })
+        .unwrap_or(false))
+}
+
 pub fn import_archive(
     manager: &Path,
     archive: &Path,

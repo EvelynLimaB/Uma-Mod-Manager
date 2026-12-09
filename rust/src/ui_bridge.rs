@@ -118,9 +118,20 @@ pub fn handle(manager: &Path, body: &str) -> String {
             }
         }
         "clean" => match ui_api::clean_orphans(manager) {
-            Ok((removed, freed)) => json!({"id": id, "ok": true, "data": {"removed": removed, "freed_bytes": freed}}).to_string(),
+            Ok(report) => json!({
+                "id": id,
+                "ok": true,
+                "data": {
+                    "removed": report.removed,
+                    "freed_bytes": report.freed,
+                    "adopted": report.adopted.ids,
+                    "kept": report.kept,
+                }
+            })
+            .to_string(),
             Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
         },
+        "adopt" => reply(id, ui_api::adopt(manager)),
         "apply" => {
             let dat = text_arg(&args, "dat");
             if dat.is_empty() {
