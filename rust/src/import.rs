@@ -1,0 +1,424 @@
+//! Importing a mod into the immutable library.
+//!
+//! A folder or an archive becomes `sources/<id>/<version>/`. Import never
+//! mutates the game and never overwrites an existing version: the library is the
+//! place where history is kept, so a repeated import is refused rather than
+//! silently replaced.
+
+use crate::safety::{normalize_relative_path, path_under, SafetyError};
+use serde_json::Value;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Hard caps mirrored from the reference build.
+pub const MAX_ENTRIES: usize = 20_000;
+pub const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+const MANIFEST_NAMES: [&str; 2] = ["umml-mod.json", "setting.json"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedMod {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub source_path: PathBuf,
+}
+
+#[derive(Debug)]
+pub enum ImportError {
+    Io(io::Error),
+    Safety(SafetyError),
+    /// The folder does not look like a mod (no manifest and no single mod root).
+    NotAMod(String),
+    /// The manifest has no usable id.
+    MissingId(PathBuf),
+    /// This exact id and version already exists in the library.
+    AlreadyImported { id: String, version: String },
+    TooManyEntries(usize),
+    TooLarge(u64),
+    UnsupportedArchive(String),
+    Archive(String),
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Safety(error) => write!(formatter, "{error}"),
+            Self::NotAMod(detail) => write!(formatter, "not a mod: {detail}"),
+            Self::MissingId(path) => {
+                write!(formatter, "the manifest has no id: {}", path.display())
+            }
+            Self::AlreadyImported { id, version } => write!(
+                formatter,
+                "{id} version {version} is already in the library; imports are immutable"
+            ),
+            Self::TooManyEntries(count) => {
+                write!(formatter, "the mod has {count} entries, above the {MAX_ENTRIES} limit")
+            }
+            Self::TooLarge(bytes) => {
+                write!(formatter, "the mod is {bytes} bytes, above the {MAX_BYTES} limit")
+            }
+            Self::UnsupportedArchive(extension) => {
+                write!(formatter, "unsupported archive type: {extension}")
+            }
+            Self::Archive(detail) => write!(formatter, "could not read the archive: {detail}"),
+        }
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+impl From<io::Error> for ImportError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for ImportError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Io(io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+impl From<SafetyError> for ImportError {
+    fn from(error: SafetyError) -> Self {
+        Self::Safety(error)
+    }
+}
+
+/// Import a folder, which must be a mod root or contain exactly one.
+pub fn import_folder(
+    manager: &Path,
+    folder: &Path,
+    id_override: Option<&str>,
+) -> Result<ImportedMod, ImportError> {
+    let root = find_mod_root(folder)?;
+    let manifest_path = manifest_in(&root)
+        .ok_or_else(|| ImportError::NotAMod(format!("no manifest in {}", root.display())))?;
+    let manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+
+    let declared = id_override
+        .map(str::to_string)
+        .or_else(|| manifest.get("id").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    let id = sanitize_id(&declared);
+    if id.is_empty() {
+        return Err(ImportError::MissingId(manifest_path));
+    }
+    let name = manifest
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&id)
+        .to_string();
+    let version = manifest
+        .get("version")
+        .and_then(Value::as_str)
+        .unwrap_or("0")
+        .to_string();
+
+    let destination = manager.join("sources").join(&id).join(&version);
+    if destination.exists() {
+        return Err(ImportError::AlreadyImported {
+            id: id.clone(),
+            version: version.clone(),
+        });
+    }
+    fs::create_dir_all(&destination)?;
+    copy_tree(&root, &destination)?;
+
+    Ok(ImportedMod { id, name, version, source_path: destination })
+}
+
+/// Import a zip or 7z archive by extracting it and importing the result.
+pub fn import_archive(
+    manager: &Path,
+    archive: &Path,
+    id_override: Option<&str>,
+) -> Result<ImportedMod, ImportError> {
+    let extension = archive
+        .extension()
+        .map(|value| value.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let staging = manager
+        .join("cache")
+        .join(format!("import-{}", stamp()));
+    fs::create_dir_all(&staging)?;
+    let result = (|| {
+        match extension.as_str() {
+            "zip" => extract_zip(archive, &staging)?,
+            "7z" => {
+                sevenz_rust::decompress_file(archive, &staging)
+                    .map_err(|error| ImportError::Archive(error.to_string()))?;
+            }
+            other => return Err(ImportError::UnsupportedArchive(other.to_string())),
+        }
+        import_folder(manager, &staging, id_override)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+fn extract_zip(archive: &Path, destination: &Path) -> Result<(), ImportError> {
+    let file = fs::File::open(archive)?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|error| ImportError::Archive(error.to_string()))?;
+    let mut entries = 0usize;
+    let mut total = 0u64;
+    for index in 0..zip.len() {
+        let mut entry = zip
+            .by_index(index)
+            .map_err(|error| ImportError::Archive(error.to_string()))?;
+        // `enclosed_name` refuses `..` and absolute paths.
+        let name = entry
+            .enclosed_name()
+            .ok_or_else(|| ImportError::Archive(format!("unsafe path in archive: {}", entry.name())))?;
+        let relative = name.to_string_lossy().replace('\\', "/");
+        let relative = match normalize_relative_path(&relative) {
+            Ok(value) => value,
+            Err(_) => continue, // directory entry such as "assets/"
+        };
+        let target = path_under(destination, &relative)?;
+        if entry.is_dir() {
+            fs::create_dir_all(&target)?;
+            continue;
+        }
+        entries += 1;
+        total = total.saturating_add(entry.size());
+        if entries > MAX_ENTRIES {
+            return Err(ImportError::TooManyEntries(entries));
+        }
+        if total > MAX_BYTES {
+            return Err(ImportError::TooLarge(total));
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut output = fs::File::create(&target)?;
+        io::copy(&mut entry, &mut output)?;
+    }
+    Ok(())
+}
+
+/// Copy a mod tree, refusing links and special files.
+fn copy_tree(source: &Path, destination: &Path) -> Result<(), ImportError> {
+    let mut entries = 0usize;
+    let mut total = 0u64;
+    copy_directory(source, destination, &mut entries, &mut total)
+}
+
+fn copy_directory(
+    source: &Path,
+    destination: &Path,
+    entries: &mut usize,
+    total: &mut u64,
+) -> Result<(), ImportError> {
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let metadata = entry.metadata()?;
+        let kind = metadata.file_type();
+        if kind.is_symlink() {
+            return Err(ImportError::NotAMod(format!(
+                "symbolic link refused: {}",
+                entry.path().display()
+            )));
+        }
+        let target = destination.join(entry.file_name());
+        if kind.is_dir() {
+            fs::create_dir_all(&target)?;
+            copy_directory(&entry.path(), &target, entries, total)?;
+            continue;
+        }
+        if !kind.is_file() {
+            return Err(ImportError::NotAMod(format!(
+                "special file refused: {}",
+                entry.path().display()
+            )));
+        }
+        *entries += 1;
+        *total = total.saturating_add(metadata.len());
+        if *entries > MAX_ENTRIES {
+            return Err(ImportError::TooManyEntries(*entries));
+        }
+        if *total > MAX_BYTES {
+            return Err(ImportError::TooLarge(*total));
+        }
+        fs::copy(entry.path(), &target)?;
+    }
+    Ok(())
+}
+
+fn manifest_in(root: &Path) -> Option<PathBuf> {
+    MANIFEST_NAMES
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+}
+
+/// A mod root is a folder with a manifest, or a folder with exactly one child
+/// folder that has one (archives usually wrap the mod in a directory).
+fn find_mod_root(folder: &Path) -> Result<PathBuf, ImportError> {
+    if manifest_in(folder).is_some() {
+        return Ok(folder.to_path_buf());
+    }
+    let children: Vec<PathBuf> = fs::read_dir(folder)?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    if children.len() == 1 && manifest_in(&children[0]).is_some() {
+        return Ok(children[0].clone());
+    }
+    Err(ImportError::NotAMod(format!(
+        "{} has no manifest and no single mod root",
+        folder.display()
+    )))
+}
+
+/// Lowercase, filesystem-safe id; the reference build does the same.
+pub fn sanitize_id(value: &str) -> String {
+    let mut cleaned = String::with_capacity(value.len());
+    for character in value.trim().to_lowercase().chars() {
+        if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
+            cleaned.push(character);
+        } else {
+            cleaned.push('-');
+        }
+    }
+    let trimmed = cleaned.trim_matches(|character| character == '-' || character == '.');
+    trimmed.chars().take(96).collect()
+}
+
+fn stamp() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos().to_string())
+        .unwrap_or_else(|_| "0".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    struct Layout {
+        root: PathBuf,
+        manager: PathBuf,
+    }
+
+    impl Layout {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("umml-import-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let manager = root.join("manager");
+            fs::create_dir_all(&manager).expect("manager");
+            Self { root, manager }
+        }
+
+        fn write(&self, relative: &str, payload: &[u8]) -> PathBuf {
+            let path = self.root.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("parent");
+            }
+            fs::write(&path, payload).expect("write");
+            path
+        }
+    }
+
+    impl Drop for Layout {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn imports_a_folder_into_an_immutable_version() {
+        let layout = Layout::new("folder");
+        layout.write(
+            "mod/umml-mod.json",
+            br#"{"id":"Dad Rudolf","name":"Dad Rudolf","version":"1.0.0"}"#,
+        );
+        layout.write("mod/assets/one.bundle", b"payload");
+
+        let imported = import_folder(&layout.manager, &layout.root.join("mod"), None).expect("import");
+        assert_eq!(imported.id, "dad-rudolf");
+        assert_eq!(imported.name, "Dad Rudolf");
+        assert_eq!(imported.version, "1.0.0");
+        assert!(imported.source_path.join("assets/one.bundle").is_file());
+
+        let again = import_folder(&layout.manager, &layout.root.join("mod"), None);
+        assert!(matches!(again, Err(ImportError::AlreadyImported { .. })));
+    }
+
+    #[test]
+    fn finds_a_single_nested_mod_root() {
+        let layout = Layout::new("nested");
+        layout.write("wrap/mod/setting.json", br#"{"id":"nested","version":"2"}"#);
+        layout.write("wrap/mod/assets/a.bundle", b"x");
+
+        let imported =
+            import_folder(&layout.manager, &layout.root.join("wrap"), None).expect("import");
+        assert_eq!(imported.id, "nested");
+        assert_eq!(imported.version, "2");
+    }
+
+    #[test]
+    fn refuses_a_folder_without_a_manifest() {
+        let layout = Layout::new("nomanifest");
+        layout.write("mod/assets/a.bundle", b"x");
+        assert!(matches!(
+            import_folder(&layout.manager, &layout.root.join("mod"), None),
+            Err(ImportError::NotAMod(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_a_zip_entry_that_escapes_the_root() {
+        let layout = Layout::new("zip-slip");
+        let archive = layout.root.join("evil.zip");
+        {
+            let file = fs::File::create(&archive).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("../escaped.txt", zip::write::SimpleFileOptions::default())
+                .expect("start");
+            zip.write_all(b"nope").expect("write");
+            zip.finish().expect("finish");
+        }
+
+        let result = import_archive(&layout.manager, &archive, None);
+        assert!(matches!(result, Err(ImportError::Archive(_))), "got {result:?}");
+        assert!(!layout.root.join("escaped.txt").exists());
+    }
+
+    #[test]
+    fn imports_a_zip() {
+        let layout = Layout::new("zip");
+        let archive = layout.root.join("mod.zip");
+        {
+            let file = fs::File::create(&archive).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("mod/umml-mod.json", zip::write::SimpleFileOptions::default())
+                .expect("start");
+            zip.write_all(br#"{"id":"zipmod","version":"3"}"#).expect("write");
+            zip.start_file("mod/assets/a.bundle", zip::write::SimpleFileOptions::default())
+                .expect("start");
+            zip.write_all(b"payload").expect("write");
+            zip.finish().expect("finish");
+        }
+
+        let imported = import_archive(&layout.manager, &archive, None).expect("import");
+        assert_eq!(imported.id, "zipmod");
+        assert_eq!(imported.version, "3");
+        assert!(imported.source_path.join("assets/a.bundle").is_file());
+    }
+
+    #[test]
+    fn sanitizes_ids_like_the_reference_build() {
+        assert_eq!(sanitize_id("Dad Rudolf"), "dad-rudolf");
+        assert_eq!(sanitize_id("  ...A/B  "), "a-b");
+        assert_eq!(sanitize_id(""), "");
+    }
+}

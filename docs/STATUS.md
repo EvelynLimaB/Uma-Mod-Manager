@@ -30,6 +30,8 @@ trust memory over this file.
 | `meta` | encrypted metadata via SQLite3MC; key from configuration, not code; asset path → `(bundle, key)`; a stale key is reported as such |
 | `bundle` | AssetBundle name from a UnityFS bundle, variant suffix stripped; `.resS` entries skipped because the crate panics on them |
 | `prepare` | source bundle → metadata → target path and key → rolling XOR from byte 256 → prepared bytes; verified byte-identical to the reference cache |
+| `import` | folder / zip / 7z into `sources/<id>/<version>`; immutable destination, entry and byte caps, zip-slip refused |
+| `library` | `prepare_mod`: decodes every source bundle into `prepared/`, records `files` and `prepared_path` in the registry |
 | `apply` | `apply_empty` and `apply_claims`: snapshot, baselines, verified copy, journal, active state |
 | `bin/umml` | `plan` / `apply`, `--json`, refuses while the game runs |
 | `bin/fixture_runner` | materialises fixtures, runs operations, compares expectations |
@@ -171,7 +173,9 @@ the full table inventory beyond `a` and `c` (`c` looks platform-related:
 2. ~~Spike B~~ — passed: SQLite3MC opens the encrypted metadata.
 3. ~~Prepare~~ — implemented in `prepare.rs`; the acceptance test reproduces the
    reference prepared bundle byte for byte.
-4. Import in Rust (folder / zip / 7z) — next, no unknown.
+4. ~~Import~~ — done: folder, zip and 7z into an immutable destination, with
+   traversal refused and the same entry/byte caps as the reference build.
+   `umml import`, `umml prepare` and `umml apply` now cover the whole player flow.
 5. UI (Tauri, local assets, CSS themes) — contract already in `PORT_SPEC` §12-13.
 6. GameBanana provider, packaging, migration.
 
@@ -184,3 +188,5 @@ the full table inventory beyond `a` and `c` (`c` looks platform-related:
 - `bash -n` on a Windows working copy fails on CRLF; validate the committed blob.
 - The GUI strips `compatibility` on import unless it was started after the model
   change — restart it.
+- JSON written by other tools may carry a UTF-8 BOM (PowerShell does); every
+  reader goes through `safety::read_text`, which strips it.

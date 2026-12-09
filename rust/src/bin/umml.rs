@@ -1,17 +1,22 @@
-//! Minimal CLI for an in-game test of the Rust engine.
+//! Minimal CLI for the Rust engine.
 //!
-//! Import and preparation are not ported yet, so this reads a library written by
-//! the reference build and applies it. Arguments are parsed by hand to keep the
-//! dependency list at zero for anything that touches the game directory.
+//! ```text
+//! umml import  --manager <dir> <path> [--id <id>]
+//! umml prepare --manager <dir> --meta <path> --key <hex> <mod-id>
+//! umml plan    --manager <dir> --profile <name> [--region global]
+//! umml apply   --manager <dir> --profile <name> --dat <path> [--meta <path>] [--key <hex>]
+//! ```
 //!
-//!     umml plan  --manager <dir> --profile <name> [--region global]
-//!     umml apply --manager <dir> --profile <name> --dat <path> [--meta <path>]
+//! `--json` is available for every command so the Python side can parse results.
 
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use umml_core::apply::apply_claims;
 use umml_core::claims::resolve;
+use umml_core::import::{import_archive, import_folder};
+use umml_core::library::prepare_mod;
+use umml_core::meta::{Metadata, MetadataKey};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -20,13 +25,17 @@ fn main() -> ExitCode {
     let mut profile = String::new();
     let mut dat: Option<PathBuf> = None;
     let mut meta: Option<PathBuf> = None;
+    let mut key: Option<String> = None;
+    let mut id_override: Option<String> = None;
     let mut region = String::new();
     let mut json = false;
+    let mut positional: Vec<String> = Vec::new();
 
     let mut index = 0;
     while index < arguments.len() {
-        match arguments[index].as_str() {
-            "plan" | "apply" => command = arguments[index].clone(),
+        let argument = arguments[index].clone();
+        match argument.as_str() {
+            "plan" | "apply" | "import" | "prepare" => command = argument,
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -43,11 +52,20 @@ fn main() -> ExitCode {
                 index += 1;
                 meta = arguments.get(index).map(PathBuf::from);
             }
+            "--key" => {
+                index += 1;
+                key = arguments.get(index).cloned();
+            }
+            "--id" => {
+                index += 1;
+                id_override = arguments.get(index).cloned();
+            }
             "--region" => {
                 index += 1;
                 region = arguments.get(index).cloned().unwrap_or_default();
             }
             "--json" => json = true,
+            other if !other.starts_with("--") => positional.push(other.to_string()),
             other => {
                 eprintln!("unknown argument: {other}");
                 return ExitCode::from(2);
@@ -60,130 +78,236 @@ fn main() -> ExitCode {
         eprintln!("--manager is required");
         return ExitCode::from(2);
     };
-    if profile.is_empty() {
-        eprintln!("--profile is required");
-        return ExitCode::from(2);
-    }
 
-    let resolution = match resolve(&manager, &profile, &region) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("error: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    if !json {
-        println!("profile: {}", resolution.profile);
-        for (relative, claim) in &resolution.claims {
-            println!(
-                "  {relative} <- {} v{} ({})",
-                claim.mod_id,
-                claim.mod_version,
-                &claim.sha256[..8.min(claim.sha256.len())]
-            );
-        }
-        println!("claims: {}", resolution.claims.len());
-    }
-
-    if resolution.is_blocked() {
-        if json {
-            println!(
-                "{}",
-                serde_json::json!({ "blocked": resolution.blockers })
-            );
-        } else {
-            eprintln!("blocked:");
-            for blocker in &resolution.blockers {
-                eprintln!("  - {blocker}");
-            }
-        }
-        return ExitCode::from(2);
-    }
-
-    if json && command == "plan" {
-        let claims: serde_json::Map<String, serde_json::Value> = resolution
-            .claims
-            .iter()
-            .map(|(relative, claim)| {
-                (
-                    relative.clone(),
-                    serde_json::json!({
-                        "mod_id": claim.mod_id.clone(),
-                        "version": claim.mod_version.clone(),
-                        "sha256": claim.sha256.clone(),
-                    }),
-                )
-            })
-            .collect();
-        println!(
-            "{}",
-            serde_json::json!({
-                "profile": resolution.profile,
-                "claims": serde_json::Value::Object(claims),
-            })
-        );
-    }
-
-    if command == "apply" {
-        let Some(dat) = dat else {
-            eprintln!("--dat is required to apply");
-            return ExitCode::from(2);
-        };
-        let assume_closed = std::env::var_os("UMML_ASSUME_GAME_CLOSED").is_some();
-        if assume_closed {
-            eprintln!(
-                "warning: UMML_ASSUME_GAME_CLOSED is set; the process check was skipped"
-            );
-        } else {
-            match game_running() {
-                Ok(true) => {
-                    eprintln!("the game is running; close it before applying");
-                    return ExitCode::FAILURE;
+    match command.as_str() {
+        "import" => {
+            let Some(path) = positional.first().map(PathBuf::from) else {
+                eprintln!("import needs a path");
+                return ExitCode::from(2);
+            };
+            let result = if path.is_dir() {
+                import_folder(&manager, &path, id_override.as_deref())
+            } else {
+                import_archive(&manager, &path, id_override.as_deref())
+            };
+            match result {
+                Ok(imported) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "id": imported.id,
+                                "name": imported.name,
+                                "version": imported.version,
+                                "source_path": imported.source_path.to_string_lossy(),
+                            })
+                        );
+                    } else {
+                        println!(
+                            "imported {} v{} -> {}",
+                            imported.id,
+                            imported.version,
+                            imported.source_path.display()
+                        );
+                    }
+                    ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("could not determine whether the game is running: {error}");
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "prepare" => {
+            let Some(mod_id) = positional.first().cloned() else {
+                eprintln!("prepare needs a mod id");
+                return ExitCode::from(2);
+            };
+            let Some(meta_path) = meta else {
+                eprintln!("prepare needs --meta");
+                return ExitCode::from(2);
+            };
+            let Some(key) = key else {
+                eprintln!("prepare needs --key (the metadata key lives in configuration, not in code)");
+                return ExitCode::from(2);
+            };
+            let key = match MetadataKey::parse(&key) {
+                Ok(key) => key,
+                Err(error) => {
+                    eprintln!("error: {error}");
                     return ExitCode::FAILURE;
                 }
-                Ok(false) => {}
-            }
-        }
-        let meta = meta.unwrap_or_else(|| default_meta(&dat));
-        if !meta.is_file() {
-            eprintln!("metadata database not found: {}", meta.display());
-            return ExitCode::FAILURE;
-        }
-        match apply_claims(&manager, &dat, &meta, &resolution) {
-            Ok(report) => {
-                if json {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "installed": report.installed,
-                            "restored": report.restored,
-                            "unchanged": report.unchanged,
-                            "recovered": report.recovered_transactions,
-                            "imported_baselines": report.imported_baselines,
-                        })
-                    );
-                } else {
-                    println!(
-                        "installed {}; restored {}; unchanged {}; recovered {}",
-                        report.installed,
-                        report.restored,
-                        report.unchanged,
-                        report.recovered_transactions
-                    );
+            };
+            let metadata = match Metadata::open(&meta_path, &key) {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match prepare_mod(&manager, &metadata, &mod_id) {
+                Ok(report) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "targets": report.targets,
+                                "unmapped": report.unmapped,
+                                "not_bundles": report.not_bundles,
+                            })
+                        );
+                    } else {
+                        println!("prepared {} target(s)", report.targets.len());
+                        for target in &report.targets {
+                            println!("  {target}");
+                        }
+                        if !report.unmapped.is_empty() {
+                            eprintln!(
+                                "{} bundle(s) not in this game version: {}",
+                                report.unmapped.len(),
+                                report.unmapped.join(", ")
+                            );
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
                 }
             }
-            Err(error) => {
-                eprintln!("error: {error}");
-                return ExitCode::FAILURE;
+        }
+        "plan" | "apply" => {
+            if profile.is_empty() {
+                eprintln!("--profile is required");
+                return ExitCode::from(2);
             }
+            let resolution = match resolve(&manager, &profile, &region) {
+                Ok(value) => value,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+
+            if !json {
+                println!("profile: {}", resolution.profile);
+                for (relative, claim) in &resolution.claims {
+                    println!(
+                        "  {relative} <- {} v{} ({})",
+                        claim.mod_id,
+                        claim.mod_version,
+                        &claim.sha256[..8.min(claim.sha256.len())]
+                    );
+                }
+                println!("claims: {}", resolution.claims.len());
+            }
+
+            if resolution.is_blocked() {
+                if json {
+                    println!("{}", serde_json::json!({ "blocked": resolution.blockers }));
+                } else {
+                    eprintln!("blocked:");
+                    for blocker in &resolution.blockers {
+                        eprintln!("  - {blocker}");
+                    }
+                }
+                return ExitCode::from(2);
+            }
+
+            if json && command == "plan" {
+                let claims: serde_json::Map<String, serde_json::Value> = resolution
+                    .claims
+                    .iter()
+                    .map(|(relative, claim)| {
+                        (
+                            relative.clone(),
+                            serde_json::json!({
+                                "mod_id": claim.mod_id.clone(),
+                                "version": claim.mod_version.clone(),
+                                "sha256": claim.sha256.clone(),
+                            }),
+                        )
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "profile": resolution.profile,
+                        "claims": serde_json::Value::Object(claims),
+                    })
+                );
+            }
+
+            if command == "apply" {
+                let Some(dat) = dat else {
+                    eprintln!("--dat is required to apply");
+                    return ExitCode::from(2);
+                };
+                let assume_closed = env::var_os("UMML_ASSUME_GAME_CLOSED").is_some();
+                if assume_closed {
+                    eprintln!(
+                        "warning: UMML_ASSUME_GAME_CLOSED is set; the process check was skipped"
+                    );
+                } else {
+                    match game_running() {
+                        Ok(true) => {
+                            eprintln!("the game is running; close it before applying");
+                            return ExitCode::FAILURE;
+                        }
+                        Err(error) => {
+                            eprintln!("could not determine whether the game is running: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                        Ok(false) => {}
+                    }
+                }
+                let meta = meta.unwrap_or_else(|| default_meta(&dat));
+                if !meta.is_file() {
+                    eprintln!("metadata database not found: {}", meta.display());
+                    return ExitCode::FAILURE;
+                }
+                match apply_claims(&manager, &dat, &meta, &resolution) {
+                    Ok(report) => {
+                        if json {
+                            println!(
+                                "{}",
+                                serde_json::json!({
+                                    "installed": report.installed,
+                                    "restored": report.restored,
+                                    "unchanged": report.unchanged,
+                                    "recovered": report.recovered_transactions,
+                                    "imported_baselines": report.imported_baselines,
+                                })
+                            );
+                        } else {
+                            println!(
+                                "installed {}; restored {}; unchanged {}; recovered {}",
+                                report.installed,
+                                report.restored,
+                                report.unchanged,
+                                report.recovered_transactions
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+
+            ExitCode::SUCCESS
+        }
+        "" => {
+            eprintln!("a command is required: import, prepare, plan, apply");
+            ExitCode::from(2)
+        }
+        other => {
+            eprintln!("unknown command: {other}");
+            ExitCode::from(2)
         }
     }
-
-    ExitCode::SUCCESS
 }
 
 /// The game keeps `meta` beside `dat` under `Persistent`.
@@ -196,7 +320,7 @@ fn default_meta(dat: &Path) -> PathBuf {
 /// This is the stopgap for the CLI; the engine itself takes the check as a
 /// parameter so tests never depend on the machine.
 fn game_running() -> Result<bool, String> {
-    if std::env::consts::OS != "windows" {
+    if env::consts::OS != "windows" {
         return Ok(false);
     }
     let output = std::process::Command::new("tasklist")

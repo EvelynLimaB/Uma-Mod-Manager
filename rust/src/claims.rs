@@ -119,7 +119,7 @@ pub fn load_records(manager: &Path) -> Result<Vec<Record>, LibraryError> {
     if !path.is_file() {
         return Err(LibraryError::Missing(path));
     }
-    let text = fs::read_to_string(&path)?;
+    let text = crate::safety::read_text(&path)?;
     let registry: Registry = serde_json::from_str(&text).map_err(|error| LibraryError::Invalid {
         path: path.clone(),
         message: error.to_string(),
@@ -132,7 +132,7 @@ pub fn load_profiles(manager: &Path) -> Result<Vec<ProfileRecord>, LibraryError>
     if !path.is_file() {
         return Err(LibraryError::Missing(path));
     }
-    let text = fs::read_to_string(&path)?;
+    let text = crate::safety::read_text(&path)?;
     let registry: ProfileRegistry =
         serde_json::from_str(&text).map_err(|error| LibraryError::Invalid {
             path: path.clone(),
@@ -146,7 +146,7 @@ pub fn read_active(manager: &Path) -> Result<BTreeMap<String, String>, LibraryEr
     if !path.is_file() {
         return Ok(BTreeMap::new());
     }
-    let text = fs::read_to_string(&path)?;
+    let text = crate::safety::read_text(&path)?;
     let document: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
         LibraryError::Invalid { path: path.clone(), message: error.to_string() }
     })?;

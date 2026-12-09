@@ -114,6 +114,19 @@ pub fn path_under(root: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
     Ok(path)
 }
 
+/// Read a UTF-8 text file, ignoring a leading byte-order mark.
+///
+/// JSON written by other tools (and by PowerShell's `Set-Content -Encoding utf8`)
+/// may carry a BOM; `serde_json` rejects it, and a registry should not fail over
+/// three invisible bytes.
+pub fn read_text(path: &Path) -> io::Result<String> {
+    let text = fs::read_to_string(path)?;
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(stripped) => stripped.to_string(),
+        None => text,
+    })
+}
+
 /// Lowercase hex SHA-256 of a file's contents.
 pub fn sha256_file(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
@@ -214,6 +227,14 @@ mod tests {
             Path::new("/game/Persistent/dat/dd/recover")
         );
         assert!(path_under(root, "../escape").is_err());
+    }
+
+    #[test]
+    fn read_text_strips_a_bom() {
+        let path = std::env::temp_dir().join(format!("umml-bom-{}", std::process::id()));
+        fs::write(&path, b"\xEF\xBB\xBF{\"version\":2}").expect("write");
+        assert_eq!(read_text(&path).expect("read"), "{\"version\":2}");
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

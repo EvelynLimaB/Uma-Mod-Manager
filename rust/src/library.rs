@@ -1,0 +1,232 @@
+//! Preparing an imported mod: decode its source bundles into the prepared cache
+//! and record the target hashes in the library.
+//!
+//! This is what makes the Rust build self-sufficient: after `import` and
+//! `prepare`, a profile can be resolved and applied without the Python build.
+
+use crate::bundle::BundleError;
+use crate::meta::Metadata;
+use crate::prepare::{decode_bundle, write_prepared, PrepareError};
+use crate::safety::atomic_write;
+use serde_json::{json, Map, Value};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default)]
+pub struct PrepareReport {
+    /// Target paths written to the prepared cache.
+    pub targets: Vec<String>,
+    /// Bundle names that this game version's metadata does not know.
+    pub unmapped: Vec<String>,
+    /// Files that are not UnityFS bundles (readme, images, loose assets).
+    pub not_bundles: Vec<String>,
+}
+
+#[derive(Debug)]
+pub enum LibraryError {
+    Io(io::Error),
+    Prepare(PrepareError),
+    MissingLibrary(PathBuf),
+    UnknownMod(String),
+    /// No source file produced a target; the mod cannot be deployed.
+    NothingPrepared { unmapped: usize },
+}
+
+impl fmt::Display for LibraryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Prepare(error) => write!(formatter, "{error}"),
+            Self::MissingLibrary(path) => {
+                write!(formatter, "missing library file: {}", path.display())
+            }
+            Self::UnknownMod(id) => write!(formatter, "unknown mod: {id}"),
+            Self::NothingPrepared { unmapped } => write!(
+                formatter,
+                "no compatible assets: {unmapped} bundle(s) are not in this game version's metadata; the mod was built for another version"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LibraryError {}
+
+impl From<io::Error> for LibraryError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<PrepareError> for LibraryError {
+    fn from(error: PrepareError) -> Self {
+        Self::Prepare(error)
+    }
+}
+
+impl From<serde_json::Error> for LibraryError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Io(io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+/// Decode every source bundle of `mod_id` into `prepared/<id>/<version>/` and
+/// record `prepared_path` and `files` in the registry.
+pub fn prepare_mod(
+    manager: &Path,
+    metadata: &Metadata,
+    mod_id: &str,
+) -> Result<PrepareReport, LibraryError> {
+    let registry_path = manager.join("mods.json");
+    if !registry_path.is_file() {
+        return Err(LibraryError::MissingLibrary(registry_path));
+    }
+    let mut registry: Value = serde_json::from_str(&crate::safety::read_text(&registry_path)?)?;
+
+    let (source_path, version) = {
+        let records = registry
+            .get_mut("mods")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| LibraryError::MissingLibrary(registry_path.clone()))?;
+        let record = records
+            .iter_mut()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(mod_id))
+            .ok_or_else(|| LibraryError::UnknownMod(mod_id.to_string()))?;
+        let source = record
+            .get("source_path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| LibraryError::UnknownMod(mod_id.to_string()))?
+            .to_string();
+        let version = record
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("0")
+            .to_string();
+        (PathBuf::from(source), version)
+    };
+
+    let prepared_root = manager.join("prepared").join(mod_id).join(&version);
+    let mut report = PrepareReport::default();
+    let mut files = Map::new();
+
+    for file in walk(&source_path)? {
+        match decode_bundle(&file, metadata) {
+            Ok(prepared) => {
+                write_prepared(&prepared, &prepared_root)?;
+                files.insert(prepared.target.clone(), Value::String(prepared.sha256));
+                report.targets.push(prepared.target);
+            }
+            Err(PrepareError::Bundle(BundleError::NotABundle)) => {
+                report
+                    .not_bundles
+                    .push(file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+            }
+            Err(PrepareError::Unmapped(name)) => report.unmapped.push(name),
+            Err(error) => return Err(error.into()),
+        }
+    }
+
+    if files.is_empty() {
+        return Err(LibraryError::NothingPrepared { unmapped: report.unmapped.len() });
+    }
+
+    let records = registry
+        .get_mut("mods")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| LibraryError::MissingLibrary(registry_path.clone()))?;
+    if let Some(record) = records
+        .iter_mut()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(mod_id))
+    {
+        record["prepared_path"] = json!(prepared_root.to_string_lossy());
+        record["files"] = Value::Object(files);
+    }
+    atomic_write(&registry_path, &serde_json::to_vec_pretty(&registry)?)?;
+
+    report.targets.sort();
+    Ok(report)
+}
+
+fn walk(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let path = entry.path();
+            let Ok(metadata) = entry.metadata() else { continue };
+            if metadata.is_dir() {
+                pending.push(path);
+            } else if metadata.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meta::MetadataKey;
+
+    /// Integration: prepares the real mod into a temporary library and compares
+    /// the bytes with the reference cache. Skipped unless configured.
+    #[test]
+    fn prepares_a_real_mod_into_a_temporary_library() {
+        let (Ok(source), Ok(expected), Ok(meta_path), Ok(key)) = (
+            std::env::var("UMML_PREPARE_SOURCE"),
+            std::env::var("UMML_PREPARE_EXPECTED"),
+            std::env::var("UMML_REAL_META"),
+            std::env::var("UMML_REAL_META_KEY"),
+        ) else {
+            return;
+        };
+        let key = MetadataKey::parse(&key).expect("key");
+        let metadata = Metadata::open(Path::new(&meta_path), &key).expect("metadata");
+
+        let source_dir = Path::new(&source)
+            .parent()
+            .expect("source has a parent")
+            .to_path_buf();
+
+        let root = std::env::temp_dir().join(format!("umml-prepare-real-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let registry = json!({
+            "version": 2,
+            "mods": [{
+                "id": "m",
+                "name": "m",
+                "version": "1",
+                "regions": ["global"],
+                "source_path": source_dir.to_string_lossy(),
+            }]
+        });
+        fs::write(root.join("mods.json"), registry.to_string()).expect("registry");
+
+        let report = prepare_mod(&root, &metadata, "m").expect("prepare");
+        assert_eq!(report.targets.len(), 4, "all four bundles map in this version");
+
+        let produced = root.join("prepared/m/1/3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI");
+        let expected_bytes = fs::read(&expected).expect("expected bytes");
+        assert_eq!(fs::read(&produced).expect("produced"), expected_bytes);
+
+        let updated: Value =
+            serde_json::from_str(&fs::read_to_string(root.join("mods.json")).expect("registry"))
+                .expect("json");
+        assert_eq!(
+            updated["mods"][0]["files"]["3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI"]
+                .as_str()
+                .map(str::len),
+            Some(64)
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

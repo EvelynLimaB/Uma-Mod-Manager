@@ -118,7 +118,7 @@ pub fn diagnose(manager: &Path, index: &dyn TargetIndex) -> Result<Vec<FileDiagn
     if !state.is_file() {
         return Err(DiagnoseError::MissingState);
     }
-    let text = fs::read_to_string(&state)?;
+    let text = crate::safety::read_text(&state)?;
     let document: ActiveDocument =
         serde_json::from_str(&text).map_err(|error| DiagnoseError::InvalidState(error.to_string()))?;
 
