@@ -377,6 +377,9 @@ pub struct ClaimView {
     pub mod_id: String,
     pub version: String,
     pub sha256: String,
+    /// The game asset paths stored in this target's bundle, when the metadata
+    /// could be read. `None` means "not looked up", not "missing".
+    pub assets: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -398,6 +401,7 @@ impl From<Resolution> for PlanView {
                     mod_id: claim.mod_id,
                     version: claim.mod_version,
                     sha256: claim.sha256,
+                    assets: None,
                 })
                 .collect(),
             blockers: resolution.blockers,
@@ -407,7 +411,29 @@ impl From<Resolution> for PlanView {
 
 /// The Conflicts screen: what would be installed, and what blocks it.
 pub fn plan(manager: &Path, profile: &str, region: &str) -> Result<PlanView, UiError> {
-    Ok(claims::resolve(manager, profile, region)?.into())
+    let mut view: PlanView = claims::resolve(manager, profile, region)?.into();
+    enrich_assets(manager, &mut view);
+    Ok(view)
+}
+
+/// Name the game asset behind each target, when the metadata can be read.
+///
+/// Best effort on purpose: a rotated key must cost a label, not the plan.
+fn enrich_assets(manager: &Path, view: &mut PlanView) {
+    let Ok(metadata) = open_metadata(manager, None) else {
+        return;
+    };
+    for claim in &mut view.claims {
+        let bundle = claim
+            .target
+            .rsplit('/')
+            .next()
+            .unwrap_or(&claim.target)
+            .to_string();
+        if let Ok(assets) = metadata.assets_in_bundle(&bundle) {
+            claim.assets = Some(assets);
+        }
+    }
 }
 
 /// The Discover screen: the Global catalogue, never the website.

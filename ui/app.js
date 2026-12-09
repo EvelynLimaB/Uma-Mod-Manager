@@ -119,8 +119,8 @@ if (new URLSearchParams(location.search).has("mock")) {
         data = {
           profile: request.args.profile,
           claims: [
-            { target: "3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI", mod_id: "gamebanana-638345", version: "1576962" },
-            { target: "75/75TZACJMJAYA7LJYIVIQVALEDQKQQBHM", mod_id: "gamebanana-638345", version: "1576962" },
+            { target: "3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI", mod_id: "gamebanana-638345", version: "1576962", assets: ["/chara/chr1063/body/tex.png"] },
+            { target: "75/75TZACJMJAYA7LJYIVIQVALEDQKQQBHM", mod_id: "gamebanana-638345", version: "1576962", assets: ["/chara/chr1063/head/tex.png"] },
           ],
           blockers: [],
         };
@@ -364,8 +364,11 @@ function renderPlan(data) {
   const table = document.getElementById("conflict-rows");
   table.innerHTML = "";
   for (const claim of claims) {
+    const asset = claim.assets && claim.assets.length
+      ? `<br><small class="meta">${escapeHtml(claim.assets[0])}${claim.assets.length > 1 ? ` (+${claim.assets.length - 1})` : ""}</small>`
+      : "";
     const row = document.createElement("tr");
-    row.innerHTML = `<td>${escapeHtml(claim.target)}</td><td>${escapeHtml(claim.mod_id)}</td><td>${escapeHtml(claim.version)}</td>`;
+    row.innerHTML = `<td>${escapeHtml(claim.target)}${asset}</td><td>${escapeHtml(claim.mod_id)}</td><td>${escapeHtml(claim.version)}</td>`;
     table.appendChild(row);
   }
   if (!claims.length) {

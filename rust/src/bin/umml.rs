@@ -600,15 +600,55 @@ fn main() -> ExitCode {
                 }
             };
 
+            // The plan is enriched with the asset behind each target; apply needs
+            // the raw resolution, so both are built once and used below.
+            let view = if command == "plan" {
+                match umml_core::ui_api::plan(&manager, &profile, &region) {
+                    Ok(view) => Some(view),
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            } else {
+                None
+            };
+
             if !json {
                 println!("profile: {}", resolution.profile);
-                for (relative, claim) in &resolution.claims {
-                    println!(
-                        "  {relative} <- {} v{} ({})",
-                        claim.mod_id,
-                        claim.mod_version,
-                        &claim.sha256[..8.min(claim.sha256.len())]
-                    );
+                if let Some(view) = &view {
+                    for claim in &view.claims {
+                        println!(
+                            "  {} <- {} v{} ({})",
+                            claim.target,
+                            claim.mod_id,
+                            claim.version,
+                            &claim.sha256[..8.min(claim.sha256.len())]
+                        );
+                        match &claim.assets {
+                            Some(assets) if assets.is_empty() => {
+                                println!("      game asset: (this bundle is not in the metadata)")
+                            }
+                            Some(assets) => {
+                                for asset in assets.iter().take(3) {
+                                    println!("      game asset: {asset}");
+                                }
+                                if assets.len() > 3 {
+                                    println!("      … and {} more", assets.len() - 3);
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                } else {
+                    for (relative, claim) in &resolution.claims {
+                        println!(
+                            "  {relative} <- {} v{} ({})",
+                            claim.mod_id,
+                            claim.mod_version,
+                            &claim.sha256[..8.min(claim.sha256.len())]
+                        );
+                    }
                 }
                 println!("claims: {}", resolution.claims.len());
             }
@@ -628,12 +668,9 @@ fn main() -> ExitCode {
             if json && command == "plan" {
                 // Same shape the window's bridge answers, so a script and the UI
                 // consume one format instead of two.
-                match umml_core::ui_api::plan(&manager, &profile, &region) {
-                    Ok(view) => println!("{}", serde_json::to_string(&view).unwrap_or_default()),
-                    Err(error) => {
-                        eprintln!("error: {error}");
-                        return ExitCode::FAILURE;
-                    }
+                match &view {
+                    Some(view) => println!("{}", serde_json::to_string(view).unwrap_or_default()),
+                    None => println!("{}", serde_json::json!({"claims": []})),
                 }
             }
 

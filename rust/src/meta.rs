@@ -199,8 +199,47 @@ impl Metadata {
         }
     }
 
-    fn lookup(&self, sql: &str, asset_path: &str) -> Result<Option<MetadataEntry>, MetaError> {
-        let statement = self.prepare(sql)?;
+    /// Every asset path stored in the bundle that owns `target`.
+    ///
+    /// The forward direction (path → bundle) is what preparation uses; this is
+    /// the same row read backwards, so a user can see which game asset a plan
+    /// entry will overwrite. A bundle usually holds one asset, and all rows are
+    /// returned so an exception is visible instead of hidden.
+    pub fn assets_in_bundle(&self, bundle: &str) -> Result<Vec<String>, MetaError> {
+        let statement = self.prepare("select n from a where h = ?1")?;
+        let bound = unsafe {
+            let text = CString::new(bundle)
+                .map_err(|_| MetaError::Query("bundle name contains a NUL byte".to_string()))?;
+            sqlite3_bind_text(
+                statement,
+                1,
+                text.as_ptr(),
+                -1,
+                SQLITE_TRANSIENT as *const c_void,
+            )
+        };
+        if bound != SQLITE_OK {
+            unsafe { sqlite3_finalize(statement) };
+            return Err(MetaError::Query(unsafe { error_message(self.handle) }));
+        }
+
+        let mut assets = Vec::new();
+        loop {
+            match unsafe { sqlite3_step(statement) } {
+                SQLITE_ROW => assets.push(unsafe { column_text(statement, 0) }),
+                SQLITE_DONE => break,
+                _ => {
+                    let detail = unsafe { error_message(self.handle) };
+                    unsafe { sqlite3_finalize(statement) };
+                    return Err(MetaError::Query(detail));
+                }
+            }
+        }
+        unsafe { sqlite3_finalize(statement) };
+        Ok(assets)
+    }
+
+    fn lookup(&self, sql: &str, asset_path: &str) -> Result<Option<MetadataEntry>, MetaError> {        let statement = self.prepare(sql)?;
         let bound = unsafe {
             let text = CString::new(asset_path)
                 .map_err(|_| MetaError::Query("asset path contains a NUL byte".to_string()))?;

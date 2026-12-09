@@ -194,6 +194,7 @@ What a user gets, matching what other mod managers do:
 | several files | the card asks which file instead of taking the first |
 | import | native folder/archive dialog, then import **and** prepare |
 | remove | two clicks, then deletes files + registry entry + profile references |
+| plan | names the game asset behind each target, read backwards from the metadata |
 | detection | Steam registry → `libraryfolders.vdf` → usual folders; fills only what is missing |
 | storage | size per mod, total, orphan cleanup |
 
