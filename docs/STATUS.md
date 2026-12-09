@@ -28,6 +28,8 @@ trust memory over this file.
 | `diagnose` | read-only attribution and orphan detection, injected metadata index |
 | `claims` | reads the reference library (`mods.json`, `profiles.json`, prepared paths) |
 | `meta` | encrypted metadata via SQLite3MC; key from configuration, not code; asset path → `(bundle, key)`; a stale key is reported as such |
+| `bundle` | AssetBundle name from a UnityFS bundle, variant suffix stripped; `.resS` entries skipped because the crate panics on them |
+| `prepare` | source bundle → metadata → target path and key → rolling XOR from byte 256 → prepared bytes; verified byte-identical to the reference cache |
 | `apply` | `apply_empty` and `apply_claims`: snapshot, baselines, verified copy, journal, active state |
 | `bin/umml` | `plan` / `apply`, `--json`, refuses while the game runs |
 | `bin/fixture_runner` | materialises fixtures, runs operations, compares expectations |
@@ -165,10 +167,11 @@ the full table inventory beyond `a` and `c` (`c` looks platform-related:
 
 ## Next steps, in order
 
-1. Spike A (1 day) — does Rust read the bundle? Binary answer.
-2. Spike B (half day) — encrypted metadata in Rust?
-3. Decide prepare: port, or a frozen Python sidecar, or a narrower v1.
-4. Import in Rust (folder / zip / 7z) — 3–5 days, no unknown.
+1. ~~Spike A~~ — passed: `unityfs` reads the real bundle and its `m_Name`.
+2. ~~Spike B~~ — passed: SQLite3MC opens the encrypted metadata.
+3. ~~Prepare~~ — implemented in `prepare.rs`; the acceptance test reproduces the
+   reference prepared bundle byte for byte.
+4. Import in Rust (folder / zip / 7z) — next, no unknown.
 5. UI (Tauri, local assets, CSS themes) — contract already in `PORT_SPEC` §12-13.
 6. GameBanana provider, packaging, migration.
 

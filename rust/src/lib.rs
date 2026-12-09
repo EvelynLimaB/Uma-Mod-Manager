@@ -7,11 +7,13 @@
 
 pub mod apply;
 pub mod baseline;
+pub mod bundle;
 pub mod claims;
 pub mod deploy;
 pub mod diagnose;
 pub mod journal;
 pub mod meta;
+pub mod prepare;
 pub mod recovery;
 pub mod safety;
 pub mod scope;
