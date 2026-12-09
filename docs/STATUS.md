@@ -178,6 +178,11 @@ Verified in the browser: renders, no console errors, and the theme control swaps
 the palette. **Not wired to the core** — the Tauri shell and its commands are the
 next step.
 
+`umml_ui` (bin) opens a native window and serves `ui/` through an internal
+`umml://` protocol: no HTTP server, no port, no token, and every read confined to
+the UI directory. The window opens; IPC (calling the core from the page) is not
+wired yet.
+
 ## Next steps, in order
 
 1. ~~Spike A~~ — passed: `unityfs` reads the real bundle and its `m_Name`.
