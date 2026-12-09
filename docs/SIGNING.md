@@ -72,6 +72,34 @@ signing policy slug). The release workflow already uploads `dist/*.zip` and
    product; import it into the Windows certificate store;
 3. sign by thumbprint, or export a PFX and use the PFX route.
 
+## How others actually did it
+
+| project / approach | what they did | outcome |
+|---|---|---|
+| **SignPath Foundation adopters** (Stellarium, Flameshot, Git Extensions, LiteDB, Eclipse projects) | applied, moved signing into CI, key stays on the Foundation's HSM | publisher shows "SignPath Foundation"; free |
+| **Certum OSS buyers** | bought the OSS certificate, sign by smartcard/thumbprint | publisher shows "Open Source Developer" + the author |
+| **unsigned + documented** (dterm, and most small tools) | README explains SmartScreen ("More info → Run anyway") and publishes `SHA256SUMS.txt`; signing stays an open issue | usable, but every download looks suspicious |
+| **winget / Chocolatey / Scoop** | community manifest pointing at the release; the package manager fetches and verifies the hash | less friction than a browser download; signing is still recommended and sometimes demanded |
+| **Microsoft Store (MSIX)** | submits the package; the Store signs it | no cert needed, but Store policy applies |
+| **build from source** | the fallback everyone documents | no trust problem, high friction |
+
+Two facts from 2026 that change the calculation:
+
+1. **EV no longer buys an instant SmartScreen bypass.** Reputation accumulates per
+   publisher over downloads; OV and EV behave the same on first run.
+2. **SignPath requires an existing release and trust signals.** Projects with no
+   release history or no external usage have been declined (a documented rejection
+   in May 2026). Signing for a fork with a brand-new Rust build is easier *after*
+   the first public release exists.
+
+That means the order for this repository is: release first, then apply, then wire the
+signing step. `rust-release.yml` exists for the first part; the application text is
+the second.
+
+Sources: signpath.org and its projects page, comparecheapssl.com's SignPath
+eligibility list, codenote.net's 2026 OV/EV comparison, and the dterm issue #24 for
+the unsigned stopgap.
+
 ## What signing does not do
 
 - **It does not create trust instantly.** SmartScreen reputation is earned by
