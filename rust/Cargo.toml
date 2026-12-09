@@ -12,6 +12,7 @@ sha2 = "0.10"
 unityfs = "0.1"
 zip = "2"
 sevenz-rust = "0.6"
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
 tao = "0.38.0"
 wry = "0.58.2"
 

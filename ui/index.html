@@ -64,10 +64,14 @@
     </section>
 
     <section id="view-discover" class="view">
-      <h2>Discover</h2>
-      <p class="note">GameBanana catalogue arrives here. The window loads only local
-      assets: the catalogue is fetched through the provider API, never by rendering
-      the website.</p>
+      <div class="row">
+        <input class="search" id="discover-query" placeholder="Search the Global catalogue">
+        <button class="button" id="discover-search">Search</button>
+        <button class="button" id="discover-refresh">Refresh</button>
+      </div>
+      <p class="note">Catalogue comes from the provider API. The window never renders
+      the website: no remote script, no third-party HTML.</p>
+      <div id="discover-list" class="cards"></div>
     </section>
 
     <section id="view-conflicts" class="view">

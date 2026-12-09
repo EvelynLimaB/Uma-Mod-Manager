@@ -16,6 +16,7 @@ pub mod journal;
 pub mod library;
 pub mod meta;
 pub mod prepare;
+pub mod provider;
 pub mod recovery;
 pub mod safety;
 pub mod scope;

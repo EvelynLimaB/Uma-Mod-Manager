@@ -135,6 +135,16 @@ pub fn plan(manager: &Path, profile: &str, region: &str) -> Result<PlanView, UiE
     Ok(claims::resolve(manager, profile, region)?.into())
 }
 
+/// The Discover screen: the Global catalogue, never the website.
+pub fn discover(
+    page: u32,
+    per_page: u32,
+    query: &str,
+    sort: &str,
+) -> Result<Vec<crate::provider::CatalogEntry>, UiError> {
+    crate::provider::browse(page, per_page, query, sort).map_err(UiError::Invalid)
+}
+
 /// Apply a profile. The caller is responsible for the game being closed.
 pub fn apply(
     manager: &Path,

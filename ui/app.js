@@ -32,6 +32,18 @@ function setBridgePill(state) {
   if (pill) pill.textContent = state;
 }
 
+// Catalogue and library strings are data, not markup. Escaping them is the
+// difference between showing a mod name and letting it run code in this window.
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[character]));
+}
+
 function call(cmd, args = {}) {
   if (!bridged()) return Promise.resolve(null);
   const id = nextId++;
@@ -58,11 +70,11 @@ function renderMods() {
     const row = document.createElement("tr");
     row.dataset.id = mod.id;
     row.innerHTML = `
-      <td>${mod.name}</td>
+      <td>${escapeHtml(mod.name)}</td>
       <td>${index + 1}</td>
-      <td>${mod.version}</td>
-      <td>${mod.source}</td>
-      <td class="state">${mod.state}</td>`;
+      <td>${escapeHtml(mod.version)}</td>
+      <td>${escapeHtml(mod.source)}</td>
+      <td class="state">${escapeHtml(mod.state)}</td>`;
     row.addEventListener("click", () => select(mod.id));
     rows.appendChild(row);
   });
@@ -84,8 +96,42 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.querySelectorAll(".view").forEach((view) => view.classList.remove("active"));
     tab.classList.add("active");
     document.getElementById(`view-${tab.dataset.view}`).classList.add("active");
+    if (tab.dataset.view === "discover") loadDiscover();
   });
 });
+
+let discoverLoaded = false;
+
+async function loadDiscover() {
+  const list = document.getElementById("discover-list");
+  const query = document.getElementById("discover-query").value;
+  list.textContent = "loading…";
+  const response = await call("discover", { page: 1, perPage: 24, query });
+  if (!response || !response.ok) {
+    list.textContent = response ? `failed: ${response.error}` : "no bridge";
+    return;
+  }
+  const entries = response.data || [];
+  discoverLoaded = true;
+  list.innerHTML = "";
+  if (!entries.length) {
+    list.textContent = "nothing found";
+    return;
+  }
+  for (const entry of entries) {
+    const card = document.createElement("article");
+    card.className = "card";
+    card.innerHTML = `
+      <h3>${escapeHtml(entry.name)}</h3>
+      <p class="meta">${escapeHtml(entry.author)} · ${escapeHtml(entry.category)}</p>
+      <p class="meta">${entry.downloads > 0 ? `${entry.downloads} downloads` : "downloads not hydrated"} · id ${entry.id}</p>
+      <div class="card-actions"><button class="button" disabled>Install (not wired yet)</button></div>`;
+    list.appendChild(card);
+  }
+}
+
+document.getElementById("discover-search").addEventListener("click", loadDiscover);
+document.getElementById("discover-refresh").addEventListener("click", loadDiscover);
 
 document.getElementById("profile-select").addEventListener("change", (event) => {
   profilePill.textContent = `Profile: ${event.target.value}`;

@@ -35,7 +35,7 @@ fn main() -> ExitCode {
     while index < arguments.len() {
         let argument = arguments[index].clone();
         match argument.as_str() {
-            "plan" | "apply" | "import" | "prepare" | "selftest" => command = argument,
+            "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" => command = argument,
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -74,12 +74,28 @@ fn main() -> ExitCode {
         index += 1;
     }
 
-    let Some(manager) = manager else {
-        eprintln!("--manager is required");
-        return ExitCode::from(2);
-    };
+    let manager = manager.unwrap_or_else(|| match env::var("LOCALAPPDATA") {
+        Ok(local) => PathBuf::from(local).join("UMML Manager"),
+        Err(_) => PathBuf::from("."),
+    });
 
     match command.as_str() {
+        "discover" => match umml_core::provider::browse(1, 10, "", "updated") {
+            Ok(entries) => {
+                if json {
+                    println!("{}", serde_json::to_string(&entries).unwrap_or_default());
+                } else {
+                    for entry in &entries {
+                        println!("{}\t{}\t{}\t{}", entry.id, entry.author, entry.downloads, entry.name);
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
         "selftest" => {
             let checks = umml_core::ui_bridge::audit(&manager);
             let mut failed = 0usize;

@@ -57,6 +57,14 @@ pub fn handle(manager: &Path, body: &str) -> String {
         ),
         "settings_get" => reply(id, ui_api::settings_get(manager)),
         "settings_set" => reply(id, ui_api::settings_set(manager, &args)),
+        "discover" => {
+            let page = args.get("page").and_then(Value::as_u64).unwrap_or(1) as u32;
+            let per_page = args.get("perPage").and_then(Value::as_u64).unwrap_or(24) as u32;
+            reply(
+                id,
+                ui_api::discover(page, per_page, text_arg(&args, "query"), text_arg(&args, "sort")),
+            )
+        }
         "apply" => {
             let dat = text_arg(&args, "dat");
             if dat.is_empty() {
