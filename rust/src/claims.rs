@@ -45,6 +45,8 @@ pub struct Record {
     #[serde(default)]
     pub package_type: String,
     #[serde(default)]
+    pub source_path: String,
+    #[serde(default)]
     pub source: Option<SourceSpec>,
     /// Optional declaration of the game version this package was built against.
     #[serde(default)]

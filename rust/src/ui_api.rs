@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub enum UiError {
@@ -256,7 +256,32 @@ pub fn install(
     let download = manager.join("cache").join("downloads").join(&safe_name);
     crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
 
-    let imported = crate::import::import_archive(manager, &download, None)?;
+    let imported = match crate::import::import_archive(manager, &download, None) {
+        Ok(imported) => imported,
+        Err(crate::import::ImportError::AlreadyImported { id, .. }) => {
+            // A previous attempt imported the version and failed later. Preparing
+            // it is the useful answer; saying "already imported" would strand the
+            // user with a mod that exists on disk and cannot be deployed.
+            let records = claims::load_records(manager)?;
+            let record = records
+                .iter()
+                .find(|record| record.id == id)
+                .ok_or_else(|| UiError::Invalid(format!("{id} is already imported but missing from the registry")))?;
+            if !record.files.is_empty() && !record.prepared_path.is_empty() {
+                return Err(UiError::Invalid(format!(
+                    "{} is already installed",
+                    record.id
+                )));
+            }
+            crate::import::ImportedMod {
+                id: record.id.clone(),
+                name: record.name.clone(),
+                version: record.version.clone(),
+                source_path: PathBuf::from(&record.source_path),
+            }
+        }
+        Err(error) => return Err(error.into()),
+    };
     let metadata = open_metadata(manager, key)?;
     let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
 
@@ -279,6 +304,24 @@ pub fn apply(
 ) -> Result<ApplyReport, UiError> {
     let resolution = claims::resolve(manager, profile, region)?;
     Ok(apply_claims(manager, dat, meta, &resolution)?)
+}
+
+/// Remove a mod from the registry. The files stay in the library, like the
+/// reference build: "remove" is a catalogue operation, not a deletion.
+pub fn remove(manager: &Path, mod_id: &str) -> Result<(), UiError> {
+    let path = manager.join("mods.json");
+    let mut document: Value = serde_json::from_str(&read_text(&path)?)?;
+    let mods = document
+        .get_mut("mods")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("mods.json has no mods array".to_string()))?;
+    let before = mods.len();
+    mods.retain(|item| item.get("id").and_then(Value::as_str) != Some(mod_id));
+    if mods.len() == before {
+        return Err(UiError::Invalid(format!("unknown mod: {mod_id}")));
+    }
+    atomic_write(&path, &serde_json::to_vec_pretty(&document)?)?;
+    Ok(())
 }
 
 /// Settings the interface owns: paths and, crucially, the metadata key.
@@ -374,6 +417,28 @@ mod tests {
         assert_eq!(plan.claims.len(), 1);
         assert!(plan.blockers.is_empty());
         assert_eq!(plan.claims[0].mod_id, "a");
+    }
+
+    #[test]
+    fn removes_a_mod_from_the_registry_and_keeps_the_files() {
+        let layout = Layout::new("remove");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "a", "name": "A", "version": "1"}]}).to_string(),
+        )
+        .expect("mods");
+        let source = layout.root.join("sources").join("a").join("1");
+        fs::create_dir_all(&source).expect("sources");
+        fs::write(source.join("payload.bin"), b"keep me").expect("payload");
+
+        remove(&layout.root, "a").expect("remove");
+
+        let registry: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("mods.json")).expect("read"))
+                .expect("json");
+        assert_eq!(registry["mods"].as_array().map(Vec::len), Some(0));
+        assert!(source.join("payload.bin").is_file(), "files must be kept");
+        assert!(matches!(remove(&layout.root, "a"), Err(UiError::Invalid(_))));
     }
 
     #[test]

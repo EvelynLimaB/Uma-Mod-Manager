@@ -71,6 +71,13 @@ pub fn handle(manager: &Path, body: &str) -> String {
             let key = args.get("key").and_then(Value::as_str);
             reply(id, ui_api::install(manager, mod_id, file_id, key))
         }
+        "remove" => {
+            let mod_id = text_arg(&args, "id");
+            match ui_api::remove(manager, mod_id) {
+                Ok(()) => json!({"id": id, "ok": true, "data": {"removed": mod_id}}).to_string(),
+                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+            }
+        }
         "apply" => {
             let dat = text_arg(&args, "dat");
             if dat.is_empty() {

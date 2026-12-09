@@ -20,6 +20,7 @@ const details = {
 };
 
 let mods = fallbackMods;
+let selectedId = null;
 const pending = new Map();
 let nextId = 1;
 
@@ -109,6 +110,7 @@ function renderMods() {
 }
 
 function select(id) {
+  selectedId = id;
   for (const row of rows.querySelectorAll("tr")) {
     row.classList.toggle("selected", row.dataset.id === id);
   }
@@ -245,9 +247,18 @@ document.getElementById("apply").addEventListener("click", async () => {
   resultText(`installed ${data.installed}, restored ${data.restored}, unchanged ${data.unchanged}`);
 });
 
-document.getElementById("remove").addEventListener("click", () => {
-  document.getElementById("conflict-note").textContent =
-    "Removing a mod rewrites the registry. The files stay in the library, which is why the action is called Remove and not Delete.";
+document.getElementById("remove").addEventListener("click", async () => {
+  if (!selectedId) {
+    resultText("select a mod first");
+    return;
+  }
+  const response = await call("remove", { id: selectedId });
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  resultText(`removed ${selectedId} from the library (files kept)`);
+  await load();
 });
 
 async function loadSettings() {
