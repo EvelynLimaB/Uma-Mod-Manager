@@ -24,6 +24,12 @@ pub struct Compatibility {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct SourceSpec {
+    #[serde(default)]
+    pub provider: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct Record {
     pub id: String,
     #[serde(default)]
@@ -38,6 +44,8 @@ pub struct Record {
     pub files: BTreeMap<String, String>,
     #[serde(default)]
     pub package_type: String,
+    #[serde(default)]
+    pub source: Option<SourceSpec>,
     /// Optional declaration of the game version this package was built against.
     #[serde(default)]
     pub compatibility: Option<Compatibility>,

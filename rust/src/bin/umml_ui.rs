@@ -3,17 +3,25 @@
 //! The webview loads the UI through an internal protocol (`umml://`), never a
 //! local HTTP server: no port, no token, no page from another origin able to
 //! reach the app. Files are served from the `ui/` directory and confined to it.
+//!
+//! The page talks to the core through `window.ipc.postMessage`: a JSON command in,
+//! a JSON reply evaluated back through `window.__ummlReply`.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
+use serde::Serialize;
+use serde_json::{json, Value};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
+use umml_core::ui_api::{self, UiError};
 use wry::http::{header::CONTENT_TYPE, Response};
-use wry::WebViewBuilder;
+use wry::{WebView, WebViewBuilder};
 
 fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or_default() {
@@ -36,12 +44,81 @@ fn respond(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'stat
         .expect("static response")
 }
 
+fn argument(name: &str) -> Option<String> {
+    let mut arguments = std::env::args();
+    while let Some(value) = arguments.next() {
+        if value == name {
+            return arguments.next();
+        }
+    }
+    None
+}
+
+/// The Windows manager root, matching the reference build.
+fn default_manager() -> PathBuf {
+    match std::env::var("LOCALAPPDATA") {
+        Ok(local) => PathBuf::from(local).join("UMML Manager"),
+        Err(_) => PathBuf::from("."),
+    }
+}
+
+fn text_arg<'a>(args: &'a Value, name: &str) -> &'a str {
+    args.get(name).and_then(Value::as_str).unwrap_or("")
+}
+
+fn reply<T: Serialize>(id: Value, result: Result<T, UiError>) -> String {
+    match result {
+        Ok(data) => json!({"id": id, "ok": true, "data": data}).to_string(),
+        Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+    }
+}
+
+fn handle_message(manager: &Path, body: &str) -> String {
+    let request: Value = match serde_json::from_str(body) {
+        Ok(value) => value,
+        Err(error) => {
+            return json!({"id": 0, "ok": false, "error": format!("bad request: {error}")})
+                .to_string()
+        }
+    };
+    let id = request.get("id").cloned().unwrap_or(json!(0));
+    let command = request.get("cmd").and_then(Value::as_str).unwrap_or("");
+    let args = request.get("args").cloned().unwrap_or(json!({}));
+
+    match command {
+        "library_summary" => reply(id, ui_api::library_summary(manager)),
+        "plan" => reply(id, ui_api::plan(manager, text_arg(&args, "profile"), text_arg(&args, "region"))),
+        "settings_get" => reply(id, ui_api::settings_get(manager)),
+        "settings_set" => reply(id, ui_api::settings_set(manager, &args)),
+        "apply" => {
+            let dat = text_arg(&args, "dat");
+            let meta = text_arg(&args, "meta");
+            if dat.is_empty() || meta.is_empty() {
+                return json!({"id": id, "ok": false, "error": "apply needs dat and meta"}).to_string();
+            }
+            reply(
+                id,
+                ui_api::apply(
+                    manager,
+                    Path::new(dat),
+                    Path::new(meta),
+                    text_arg(&args, "profile"),
+                    text_arg(&args, "region"),
+                ),
+            )
+        }
+        other => json!({"id": id, "ok": false, "error": format!("unknown command: {other}")}).to_string(),
+    }
+}
+
 fn main() -> wry::Result<()> {
-    let root = std::env::args()
-        .nth(1)
+    let root = argument("--ui")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("ui"));
     let root = root.canonicalize().unwrap_or(root);
+    let manager = argument("--manager")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_manager);
 
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
@@ -49,6 +126,9 @@ fn main() -> wry::Result<()> {
         .with_inner_size(LogicalSize::new(1100.0, 720.0))
         .build(&event_loop)
         .expect("window");
+
+    let webview_slot: Rc<RefCell<Option<WebView>>> = Rc::new(RefCell::new(None));
+    let slot_for_ipc = Rc::clone(&webview_slot);
 
     let served = root.clone();
     let webview = WebViewBuilder::new()
@@ -70,14 +150,22 @@ fn main() -> wry::Result<()> {
                 Err(error) => respond(500, "text/plain", error.to_string().into_bytes()),
             }
         })
+        .with_ipc_handler(move |request| {
+            let response = handle_message(&manager, request.body());
+            if let Some(webview) = slot_for_ipc.borrow().as_ref() {
+                let script = format!("window.__ummlReply({response});");
+                let _ = webview.evaluate_script(&script);
+            }
+        })
         .with_url("umml://localhost/index.html")
         .build(&window)?;
+
+    *webview_slot.borrow_mut() = Some(webview);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
             *control_flow = ControlFlow::Exit;
         }
-        let _ = &webview;
     });
 }

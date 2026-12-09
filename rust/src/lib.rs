@@ -20,3 +20,4 @@ pub mod recovery;
 pub mod safety;
 pub mod scope;
 pub mod target;
+pub mod ui_api;

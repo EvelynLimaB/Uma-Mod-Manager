@@ -10,6 +10,7 @@ use crate::journal::{Journal, JournalPhase, SnapshotEntry, JOURNAL_VERSION};
 use crate::recovery::{recover_incomplete_transactions, RecoveryError};
 use crate::safety::{atomic_copy_file, atomic_write, path_under, sha256_file, SafetyError};
 use crate::target::{canonical_dat_path, TargetId};
+use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -21,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const ACTIVE_VERSION: u32 = 2;
 pub const BASELINE_VERSION: u32 = 1;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ApplyReport {
     pub installed: usize,
     pub restored: usize,

@@ -1,0 +1,255 @@
+//! The command surface the interface calls.
+//!
+//! Thin wrappers over the core, returning JSON-ready values. Keeping them here
+//! (instead of inside the window code) means the UI contract is testable without
+//! opening a window.
+
+use crate::apply::{apply_claims, ApplyError, ApplyReport};
+use crate::claims::{self, LibraryError, Resolution};
+use crate::safety::{atomic_write, read_text};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::fmt;
+use std::io;
+use std::path::Path;
+
+#[derive(Debug)]
+pub enum UiError {
+    Library(LibraryError),
+    Apply(ApplyError),
+    Io(io::Error),
+    Invalid(String),
+}
+
+impl fmt::Display for UiError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Library(error) => write!(formatter, "{error}"),
+            Self::Apply(error) => write!(formatter, "{error}"),
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::Invalid(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for UiError {}
+
+impl From<LibraryError> for UiError {
+    fn from(error: LibraryError) -> Self {
+        Self::Library(error)
+    }
+}
+
+impl From<ApplyError> for UiError {
+    fn from(error: ApplyError) -> Self {
+        Self::Apply(error)
+    }
+}
+
+impl From<io::Error> for UiError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModRow {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub source: String,
+    pub state: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LibrarySummary {
+    pub profiles: Vec<String>,
+    pub mods: Vec<ModRow>,
+}
+
+/// What the Library screen shows: profiles and every imported mod with its state.
+pub fn library_summary(manager: &Path) -> Result<LibrarySummary, UiError> {
+    let records = claims::load_records(manager)?;
+    let profiles = claims::load_profiles(manager)?;
+
+    let mods = records
+        .iter()
+        .map(|record| ModRow {
+            id: record.id.clone(),
+            name: record.name.clone(),
+            version: record.version.clone(),
+            source: record
+                .source
+                .as_ref()
+                .map(|source| source.provider.clone())
+                .filter(|provider| !provider.is_empty())
+                .unwrap_or_else(|| "local".to_string()),
+            state: if record.files.is_empty() || record.prepared_path.is_empty() {
+                "needs prepare".to_string()
+            } else {
+                "ready".to_string()
+            },
+        })
+        .collect();
+
+    Ok(LibrarySummary {
+        profiles: profiles.into_iter().map(|profile| profile.name).collect(),
+        mods,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct ClaimView {
+    pub target: String,
+    pub mod_id: String,
+    pub version: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlanView {
+    pub profile: String,
+    pub claims: Vec<ClaimView>,
+    pub blockers: Vec<String>,
+}
+
+impl From<Resolution> for PlanView {
+    fn from(resolution: Resolution) -> Self {
+        Self {
+            profile: resolution.profile,
+            claims: resolution
+                .claims
+                .into_iter()
+                .map(|(target, claim)| ClaimView {
+                    target,
+                    mod_id: claim.mod_id,
+                    version: claim.mod_version,
+                })
+                .collect(),
+            blockers: resolution.blockers,
+        }
+    }
+}
+
+/// The Conflicts screen: what would be installed, and what blocks it.
+pub fn plan(manager: &Path, profile: &str, region: &str) -> Result<PlanView, UiError> {
+    Ok(claims::resolve(manager, profile, region)?.into())
+}
+
+/// Apply a profile. The caller is responsible for the game being closed.
+pub fn apply(
+    manager: &Path,
+    dat: &Path,
+    meta: &Path,
+    profile: &str,
+    region: &str,
+) -> Result<ApplyReport, UiError> {
+    let resolution = claims::resolve(manager, profile, region)?;
+    Ok(apply_claims(manager, dat, meta, &resolution)?)
+}
+
+/// Settings the interface owns: paths and, crucially, the metadata key.
+pub fn settings_get(manager: &Path) -> Result<Value, UiError> {
+    let path = manager.join("settings.json");
+    if !path.is_file() {
+        return Ok(json!({}));
+    }
+    Ok(serde_json::from_str(&read_text(&path)?)?)
+}
+
+pub fn settings_set(manager: &Path, patch: &Value) -> Result<Value, UiError> {
+    let Some(patch) = patch.as_object() else {
+        return Err(UiError::Invalid("settings patch must be an object".to_string()));
+    };
+    let path = manager.join("settings.json");
+    let mut current = settings_get(manager)?;
+    let document = current
+        .as_object_mut()
+        .ok_or_else(|| UiError::Invalid("settings.json is not an object".to_string()))?;
+    for (key, value) in patch {
+        document.insert(key.clone(), value.clone());
+    }
+    atomic_write(&path, &serde_json::to_vec_pretty(&current)?)?;
+    Ok(current)
+}
+
+impl From<serde_json::Error> for UiError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    struct Layout {
+        root: std::path::PathBuf,
+    }
+
+    impl Layout {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("umml-ui-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).expect("root");
+            Self { root }
+        }
+    }
+
+    impl Drop for Layout {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn summarises_the_library() {
+        let layout = Layout::new("summary");
+        let mods = json!({
+            "version": 2,
+            "mods": [
+                {"id": "a", "name": "Ready", "version": "1", "prepared_path": "C:/x", "files": {"dd/a": "aa"}},
+                {"id": "b", "name": "Unprepared", "version": "2", "prepared_path": "", "files": {}}
+            ]
+        });
+        let profiles = json!({"version": 2, "profiles": [{"name": "Default"}, {"name": "Vanilla"}]});
+        fs::write(layout.root.join("mods.json"), mods.to_string()).expect("mods");
+        fs::write(layout.root.join("profiles.json"), profiles.to_string()).expect("profiles");
+
+        let summary = library_summary(&layout.root).expect("summary");
+        assert_eq!(summary.profiles, vec!["Default", "Vanilla"]);
+        assert_eq!(summary.mods.len(), 2);
+        assert_eq!(summary.mods[0].state, "ready");
+        assert_eq!(summary.mods[1].state, "needs prepare");
+    }
+
+    #[test]
+    fn plans_a_profile() {
+        let layout = Layout::new("plan");
+        let mods = json!({
+            "version": 2,
+            "mods": [{"id": "a", "name": "Ready", "version": "1", "prepared_path": "C:/x",
+                      "files": {"dd/a": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"}}]
+        });
+        let profiles = json!({"version": 2, "profiles": [{"name": "On", "enabled": ["a"]}]});
+        fs::write(layout.root.join("mods.json"), mods.to_string()).expect("mods");
+        fs::write(layout.root.join("profiles.json"), profiles.to_string()).expect("profiles");
+
+        let plan = plan(&layout.root, "On", "").expect("plan");
+        assert_eq!(plan.claims.len(), 1);
+        assert!(plan.blockers.is_empty());
+        assert_eq!(plan.claims[0].mod_id, "a");
+    }
+
+    #[test]
+    fn settings_round_trip_keeps_the_metadata_key() {
+        let layout = Layout::new("settings");
+        settings_set(&layout.root, &json!({"dat_path": "D:/dat"})).expect("set");
+        settings_set(&layout.root, &json!({"meta_key": "abc"})).expect("set");
+
+        let settings = settings_get(&layout.root).expect("get");
+        assert_eq!(settings["dat_path"], json!("D:/dat"));
+        assert_eq!(settings["meta_key"], json!("abc"));
+    }
+}

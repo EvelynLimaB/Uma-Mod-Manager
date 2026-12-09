@@ -1,8 +1,7 @@
-// Prototype wiring for the UI contract. Mock data only: this file must not be
-// mistaken for the application. When the Tauri shell lands, these functions call
-// the Rust commands instead of returning literals.
+// UI wiring. In the native window these calls reach the Rust core; in a plain
+// browser there is no bridge, so the mock data below is used for the prototype.
 
-const mods = [
+const fallbackMods = [
   { id: "gamebanana-638345", name: "dad rudolf glasses on", order: 1, version: "1576962", source: "gamebanana", state: "ready" },
   { id: "local-01", name: "Alternative home background", order: 2, version: "1.0.0", source: "local", state: "needs prepare" },
 ];
@@ -16,8 +15,33 @@ const details = {
   "local-01": {
     title: "Alternative home background",
     meta: "local · 1.0.0 · umml-assets · global",
-    note: "Imported but not prepared yet. Preparing happens automatically after import in the full build.",
+    note: "Imported but not prepared yet.",
   },
+};
+
+let mods = fallbackMods;
+const pending = new Map();
+let nextId = 1;
+
+function bridged() {
+  return Boolean(window.ipc && window.ipc.postMessage);
+}
+
+function call(cmd, args = {}) {
+  if (!bridged()) return Promise.resolve(null);
+  const id = nextId++;
+  return new Promise((resolve) => {
+    pending.set(id, resolve);
+    window.ipc.postMessage(JSON.stringify({ id, cmd, args }));
+  });
+}
+
+window.__ummlReply = (payload) => {
+  const resolve = pending.get(payload.id);
+  if (resolve) {
+    pending.delete(payload.id);
+    resolve(payload);
+  }
 };
 
 const rows = document.getElementById("mod-rows");
@@ -25,18 +49,18 @@ const profilePill = document.getElementById("profile-pill");
 
 function renderMods() {
   rows.innerHTML = "";
-  for (const mod of mods) {
+  mods.forEach((mod, index) => {
     const row = document.createElement("tr");
     row.dataset.id = mod.id;
     row.innerHTML = `
       <td>${mod.name}</td>
-      <td>${mod.order}</td>
+      <td>${index + 1}</td>
       <td>${mod.version}</td>
       <td>${mod.source}</td>
       <td class="state">${mod.state}</td>`;
     row.addEventListener("click", () => select(mod.id));
     rows.appendChild(row);
-  }
+  });
 }
 
 function select(id) {
@@ -44,10 +68,9 @@ function select(id) {
     row.classList.toggle("selected", row.dataset.id === id);
   }
   const detail = details[id];
-  if (!detail) return;
-  document.getElementById("detail-title").textContent = detail.title;
-  document.getElementById("detail-meta").textContent = detail.meta;
-  document.getElementById("detail-note").textContent = detail.note;
+  document.getElementById("detail-title").textContent = detail ? detail.title : id;
+  document.getElementById("detail-meta").textContent = detail ? detail.meta : "";
+  document.getElementById("detail-note").textContent = detail ? detail.note : "";
 }
 
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -65,6 +88,7 @@ document.getElementById("profile-select").addEventListener("change", (event) => 
 
 document.getElementById("theme-select").addEventListener("change", (event) => {
   document.documentElement.dataset.theme = event.target.value;
+  call("settings_set", { theme: event.target.value });
 });
 
 document.getElementById("remove").addEventListener("click", () => {
@@ -72,5 +96,21 @@ document.getElementById("remove").addEventListener("click", () => {
     "Removing a mod rewrites the registry. The files stay in the library, which is why the action is called Remove and not Delete.";
 });
 
-renderMods();
-select(mods[0].id);
+async function load() {
+  const response = await call("library_summary");
+  if (response && response.ok) {
+    const data = response.data;
+    mods = data.mods.map((mod) => ({ ...mod }));
+    const select = document.getElementById("profile-select");
+    select.innerHTML = "";
+    for (const name of data.profiles) {
+      const option = document.createElement("option");
+      option.textContent = name;
+      select.appendChild(option);
+    }
+  }
+  renderMods();
+  if (mods.length) select(mods[0].id);
+}
+
+load();
