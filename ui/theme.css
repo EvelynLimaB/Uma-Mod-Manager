@@ -1,0 +1,161 @@
+/* Theme contract: every colour is a variable, so a user can replace this file. */
+:root {
+  --bg: #0d1117;
+  --panel: #131a22;
+  --panel-alt: #182129;
+  --line: #22303c;
+  --text: #e6edf3;
+  --muted: #93a4b3;
+  --accent: #3ee08f;
+  --accent-ink: #06210f;
+  --danger: #e06c6c;
+  --radius: 8px;
+}
+
+:root[data-theme="light"] {
+  --bg: #f6f8fa;
+  --panel: #ffffff;
+  --panel-alt: #eef2f5;
+  --line: #d7dee5;
+  --text: #16202a;
+  --muted: #5b6b7a;
+  --accent: #128f56;
+  --accent-ink: #ffffff;
+}
+
+:root[data-theme="high-contrast"] {
+  --bg: #000000;
+  --panel: #000000;
+  --panel-alt: #111111;
+  --line: #ffffff;
+  --text: #ffffff;
+  --muted: #dddddd;
+  --accent: #00ff88;
+  --accent-ink: #000000;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand { font-weight: 800; letter-spacing: 2px; font-size: 20px; }
+.brand span { color: var(--accent); }
+
+.tabs { display: flex; gap: 6px; }
+
+.tab {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font: inherit;
+}
+
+.tab:hover { background: var(--panel-alt); color: var(--text); }
+.tab.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.status { margin-left: auto; display: flex; gap: 8px; }
+
+.pill {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+main { padding: 18px 20px 24px; }
+
+.view { display: none; }
+.view.active { display: block; }
+
+.row { display: flex; gap: 10px; align-items: end; margin-bottom: 14px; flex-wrap: wrap; }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field span { color: var(--muted); font-size: 12px; }
+.field small { color: var(--muted); font-size: 11px; max-width: 46ch; }
+.field.wide { grid-column: 1 / -1; }
+
+input, select {
+  background: var(--panel-alt);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font: inherit;
+  min-width: 160px;
+}
+
+.search { flex: 1; min-width: 220px; }
+
+.button {
+  background: var(--panel-alt);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 9px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.button:hover { border-color: var(--accent); }
+.button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+.button.danger { color: var(--danger); }
+
+.split { display: grid; grid-template-columns: 1fr 320px; gap: 14px; align-items: start; }
+
+.mods {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.mods th, .mods td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.mods th { color: var(--muted); font-size: 12px; font-weight: 600; }
+.mods tr:last-child td { border-bottom: 0; }
+.mods tbody tr { cursor: pointer; }
+.mods tbody tr:hover { background: var(--panel-alt); }
+.mods tbody tr.selected { background: var(--panel-alt); outline: 1px solid var(--accent); }
+
+.state { color: var(--accent); }
+
+.details {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.details h2 { margin: 0 0 6px; font-size: 15px; }
+.meta { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.note { color: var(--muted); font-size: 13px; }
+
+.actions { display: flex; gap: 8px; margin-top: 12px; }
+
+.footer { display: flex; justify-content: space-between; margin-top: 14px; }
+
+.grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 14px; }
+
+@media (max-width: 900px) {
+  .split { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr; }
+}

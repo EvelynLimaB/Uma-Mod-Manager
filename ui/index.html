@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uma Mod Manager</title>
+  <link rel="stylesheet" href="theme.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">UMA <span>MOD</span></div>
+    <nav class="tabs">
+      <button data-view="library" class="tab active">Library</button>
+      <button data-view="discover" class="tab">Discover</button>
+      <button data-view="conflicts" class="tab">Conflicts</button>
+      <button data-view="settings" class="tab">Settings</button>
+    </nav>
+    <div class="status">
+      <span class="pill" id="profile-pill">Profile: Default</span>
+      <span class="pill" id="game-pill">Game closed</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-library" class="view active">
+      <div class="row">
+        <label class="field">
+          <span>Profile</span>
+          <select id="profile-select">
+            <option>Default</option>
+            <option>Vanilla</option>
+          </select>
+        </label>
+        <button class="button">New profile</button>
+        <input class="search" placeholder="Search the library">
+        <button class="button">Import folder</button>
+        <button class="button">Import archive</button>
+      </div>
+
+      <div class="split">
+        <table class="mods">
+          <thead>
+            <tr><th>Mod</th><th>Order</th><th>Version</th><th>Source</th><th>State</th></tr>
+          </thead>
+          <tbody id="mod-rows"></tbody>
+        </table>
+
+        <aside class="details">
+          <h2 id="detail-title">Select a mod</h2>
+          <p class="meta" id="detail-meta"></p>
+          <p class="note" id="detail-note"></p>
+          <div class="actions">
+            <button class="button">Inspect &amp; edit</button>
+            <button class="button danger" id="remove">Remove</button>
+          </div>
+        </aside>
+      </div>
+
+      <footer class="footer">
+        <button class="button">Preview profile plan</button>
+        <button class="button primary" id="apply">Apply profile</button>
+      </footer>
+    </section>
+
+    <section id="view-discover" class="view">
+      <h2>Discover</h2>
+      <p class="note">GameBanana catalogue arrives here. The window loads only local
+      assets: the catalogue is fetched through the provider API, never by rendering
+      the website.</p>
+    </section>
+
+    <section id="view-conflicts" class="view">
+      <h2>Conflicts</h2>
+      <p class="note" id="conflict-note">No blocking conflicts for this profile.</p>
+    </section>
+
+    <section id="view-settings" class="view">
+      <h2>Settings</h2>
+      <div class="grid">
+        <label class="field">
+          <span>Theme</span>
+          <select id="theme-select">
+            <option value="dark">Dark (default)</option>
+            <option value="light">Light</option>
+            <option value="high-contrast">High contrast</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Game data directory</span>
+          <input id="dat-path" value="D:\SteamLibrary\...\Persistent\dat">
+        </label>
+        <label class="field wide">
+          <span>Metadata key</span>
+          <input id="meta-key" placeholder="66 hex characters">
+          <small>The game rotates this key with maintenance. It lives here, not in
+          the application, so a patch needs a key update, not a new build.</small>
+        </label>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
