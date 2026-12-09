@@ -27,6 +27,11 @@ function bridged() {
   return Boolean(window.ipc && window.ipc.postMessage);
 }
 
+function setBridgePill(state) {
+  const pill = document.getElementById("game-pill");
+  if (pill) pill.textContent = state;
+}
+
 function call(cmd, args = {}) {
   if (!bridged()) return Promise.resolve(null);
   const id = nextId++;
@@ -97,8 +102,15 @@ document.getElementById("remove").addEventListener("click", () => {
 });
 
 async function load() {
+  if (!bridged()) {
+    setBridgePill("bridge: no ipc");
+    renderMods();
+    select(mods[0].id);
+    return;
+  }
   const response = await call("library_summary");
   if (response && response.ok) {
+    setBridgePill("bridge: live");
     const data = response.data;
     mods = data.mods.map((mod) => ({ ...mod }));
     const select = document.getElementById("profile-select");
@@ -108,9 +120,15 @@ async function load() {
       option.textContent = name;
       select.appendChild(option);
     }
+  } else {
+    setBridgePill("bridge: error");
+    console.error("library_summary failed", response);
   }
   renderMods();
   if (mods.length) select(mods[0].id);
 }
 
-load();
+window.__ummlBoot = load;
+setTimeout(() => {
+  if (mods === fallbackMods) load();
+}, 600);

@@ -151,16 +151,27 @@ fn main() -> wry::Result<()> {
             }
         })
         .with_ipc_handler(move |request| {
-            let response = handle_message(&manager, request.body());
+            let body = request.body().clone();
+            eprintln!("ipc in: {body}");
+            let response = handle_message(&manager, &body);
+            eprintln!("ipc out: {response}");
             if let Some(webview) = slot_for_ipc.borrow().as_ref() {
                 let script = format!("window.__ummlReply({response});");
-                let _ = webview.evaluate_script(&script);
+                if let Err(error) = webview.evaluate_script(&script) {
+                    eprintln!("ipc evaluate failed: {error}");
+                }
+            } else {
+                eprintln!("ipc dropped: webview slot not ready");
             }
         })
         .with_url("umml://localhost/index.html")
         .build(&window)?;
 
     *webview_slot.borrow_mut() = Some(webview);
+    // The page may have asked before the slot existed; tell it we are ready.
+    if let Some(webview) = webview_slot.borrow().as_ref() {
+        let _ = webview.evaluate_script("window.__ummlBoot && window.__ummlBoot();");
+    }
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
