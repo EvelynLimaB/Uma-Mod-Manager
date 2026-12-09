@@ -240,6 +240,21 @@ pub fn audit(manager: &Path) -> Vec<Check> {
         Err(error) => checks.push(Check::new("metadata opens", false, error.to_string())),
     }
 
+    // The window decides what to show from this same answer, so a disagreement
+    // between CLI and UI becomes visible here instead of at first launch.
+    match ui_api::library_summary(manager, None) {
+        Ok(summary) => checks.push(Check::new(
+            "game found",
+            summary.game_found,
+            if summary.game_found {
+                "settings path or detection"
+            } else {
+                "detection found nothing and settings has no usable dat_path"
+            },
+        )),
+        Err(error) => checks.push(Check::new("game found", false, error.to_string())),
+    }
+
     let unknown = handle(manager, r#"{"id":4,"cmd":"nonsense"}"#);    let parsed: Value = serde_json::from_str(&unknown).unwrap_or(json!({}));
     checks.push(Check::new(
         "unknown command is rejected",

@@ -138,10 +138,13 @@ Step "delete frees the files" {
 Step "usage sees no orphans" {
     $result = Run @("usage", "--manager", $Root, "--json")
     Assert ($result.code -eq 0) "usage failed: $($result.text)"
-    $rows = Items ($result.text | ConvertFrom-Json)
+    $payload = $result.text | ConvertFrom-Json
+    $rows = Items $payload.mods
     $orphans = Items ($rows | Where-Object { -not $_.registered })
     Assert ($orphans.Count -eq 0) "orphans survived a delete: $(($orphans | ForEach-Object { $_.id }) -join ', ')"
-    "0 orphan(s)"
+    # The archive was transport, not library: nothing may be left in the cache.
+    Assert ([int]$payload.cache_bytes -eq 0) "download cache still holds $($payload.cache_bytes) byte(s)"
+    "0 orphan(s), cache empty"
 }
 
 if (-not $Keep) { Remove-Item -Recurse -Force $Root -ErrorAction SilentlyContinue }

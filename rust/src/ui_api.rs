@@ -93,6 +93,8 @@ pub struct LibrarySummary {
     /// Whether the game was found, so the interface can offer a first step
     /// instead of a path field the user has to fill by hand.
     pub game_found: bool,
+    /// Bytes in the download cache, which is not part of any mod.
+    pub cache_bytes: u64,
     /// Where the library, profiles and backups live, for the Settings screen.
     pub manager: String,
 }
@@ -146,9 +148,22 @@ pub fn library_summary(
         profile,
         mods,
         total_bytes,
-        game_found: crate::install_detect::find().is_some(),
+        // A recorded path is as good as a fresh detection: asking the user to
+        // "find the game" after `detect` already recorded it reads as a bug.
+        game_found: crate::install_detect::find().is_some() || recorded_dat_path(manager),
+        cache_bytes: cache_bytes(manager),
         manager: manager.to_string_lossy().into_owned(),
     })
+}
+
+/// Whether settings already points at an existing asset archive.
+fn recorded_dat_path(manager: &Path) -> bool {
+    settings_get(manager)
+        .ok()
+        .and_then(|settings| settings.get("dat_path").and_then(Value::as_str).map(str::to_string))
+        .filter(|path| !path.is_empty())
+        .map(|path| Path::new(&path).exists())
+        .unwrap_or(false)
 }
 
 /// The profile a command should use when none was given: the first one, or the
@@ -539,6 +554,11 @@ pub fn install(
     let metadata = open_metadata(manager, key)?;
     let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
 
+    // The archive was only transport: the sources are the copy that matters, and
+    // keeping it makes `clean` look like it lies about orphaned bytes.
+    let _ = fs::remove_file(&download);
+    note_source(manager, &imported.id, mod_id)?;
+
     // A mod the user just installed is expected to be on. Leaving it off would
     // make the install look like it did nothing.
     let profile = ensure_default_profile(manager)?;
@@ -563,6 +583,31 @@ pub fn apply(
 ) -> Result<ApplyReport, UiError> {
     let resolution = claims::resolve(manager, profile, region)?;
     Ok(apply_claims(manager, dat, meta, &resolution)?)
+}
+
+/// Remember that a mod came from the catalogue, so `info` and the Library do not
+/// call it "local".
+fn note_source(manager: &Path, mod_id: &str, submission: i64) -> Result<(), UiError> {
+    let path = manager.join("mods.json");
+    let mut document: Value = serde_json::from_str(&read_text(&path)?)?;
+    let Some(mods) = document.get_mut("mods").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    let Some(entry) = mods
+        .iter_mut()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(mod_id))
+    else {
+        return Ok(());
+    };
+    let Some(object) = entry.as_object_mut() else {
+        return Ok(());
+    };
+    object.insert(
+        "source".to_string(),
+        json!({"provider": "gamebanana", "submission": submission}),
+    );
+    atomic_write(&path, &serde_json::to_vec_pretty(&document)?)?;
+    Ok(())
 }
 
 /// Remove a mod from the registry. The files stay in the library, like the
@@ -664,7 +709,8 @@ fn forget_from_profiles(manager: &Path, mod_id: &str) {
     let _ = save_profiles(manager, &document);
 }
 
-/// Delete directories the registry no longer references.
+/// Delete directories the registry no longer references, and clear the download
+/// cache: those archives were transport, not library.
 pub fn clean_orphans(manager: &Path) -> Result<(usize, u64), UiError> {
     let mut removed = 0usize;
     let mut freed = 0u64;
@@ -675,7 +721,28 @@ pub fn clean_orphans(manager: &Path) -> Result<(usize, u64), UiError> {
         freed += delete(manager, &entry.id)?;
         removed += 1;
     }
+
+    let downloads = manager.join("cache").join("downloads");
+    if let Ok(entries) = fs::read_dir(&downloads) {
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            if fs::remove_file(&path).is_ok() {
+                freed = freed.saturating_add(size);
+                removed += 1;
+            }
+        }
+    }
+
     Ok((removed, freed))
+}
+
+/// Bytes sitting in the download cache, so a storage line is not a half-truth.
+pub fn cache_bytes(manager: &Path) -> u64 {
+    directory_size(&manager.join("cache").join("downloads"))
 }
 
 fn directory_size(path: &Path) -> u64 {
@@ -749,6 +816,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn a_recorded_dat_path_is_enough_to_say_the_game_is_configured() {
+        let layout = Layout::new("recorded-dat");
+        assert!(!recorded_dat_path(&layout.root), "no settings, no path");
+
+        let dat = layout.root.join("dat");
+        fs::write(&dat, b"x").expect("dat");
+        fs::write(
+            layout.root.join("settings.json"),
+            json!({"dat_path": dat.to_string_lossy()}).to_string(),
+        )
+        .expect("settings");
+        assert!(recorded_dat_path(&layout.root), "an existing recorded path counts");
+
+        fs::remove_file(&dat).expect("remove");
+        assert!(!recorded_dat_path(&layout.root), "a path that no longer exists does not");
     }
 
     #[test]

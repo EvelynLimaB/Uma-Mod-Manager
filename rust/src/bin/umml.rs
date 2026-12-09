@@ -38,9 +38,8 @@ fn main() -> ExitCode {
         let argument = arguments[index].clone();
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
-            | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile" => {
-                command = argument
-            }
+            | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
+            | "info" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -192,23 +191,34 @@ fn main() -> ExitCode {
         }
         "usage" => match umml_core::ui_api::usage(&manager) {
             Ok(entries) => {
+                let cache = umml_core::ui_api::cache_bytes(&manager);
                 if json {
-                    println!("{}", serde_json::to_string(&entries).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::json!({"mods": entries, "cache_bytes": cache})
+                    );
                 } else if entries.is_empty() {
                     // Empty output is indistinguishable from a command that did
                     // nothing. Say the zero out loud.
-                    println!("0 mod(s) · 0 B · 0 orphan(s)");
+                    println!(
+                        "0 mod(s) · 0 B · 0 orphan(s) · cache {}",
+                        human_bytes(cache)
+                    );
                 } else {
+                    println!(
+                        "{:<28} {:>10}  {:>10}  {}",
+                        "mod", "sources", "prepared", "note"
+                    );
                     for entry in &entries {
                         println!(
-                            "{:<28} {:>9} MB sources  {:>9} MB prepared  {}{}",
+                            "{:<28} {:>10}  {:>10}  {}",
                             entry.id,
-                            entry.sources_bytes / (1024 * 1024),
-                            entry.prepared_bytes / (1024 * 1024),
-                            if entry.registered { "" } else { "orphan (no registry entry)" },
-                            if entry.registered { "" } else { "" }
+                            human_bytes(entry.sources_bytes),
+                            human_bytes(entry.prepared_bytes),
+                            if entry.registered { "" } else { "orphan (no registry entry)" }
                         );
                     }
+                    println!("cache {} in downloads", human_bytes(cache));
                 }
                 ExitCode::SUCCESS
             }
@@ -217,6 +227,80 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "info" => {
+            let Some(mod_id) = positional.first().cloned() else {
+                eprintln!("info needs a mod id. `{} usage` lists them.", program_name());
+                return ExitCode::from(2);
+            };
+            let records = match umml_core::claims::load_records(&manager) {
+                Ok(records) => records,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let Some(record) = records.iter().find(|record| record.id == mod_id) else {
+                eprintln!("unknown mod: {mod_id}. `{} usage` lists them.", program_name());
+                return ExitCode::FAILURE;
+            };
+            let profiles = umml_core::claims::load_profiles(&manager).unwrap_or_default();
+            let enabled: Vec<String> = profiles
+                .iter()
+                .filter(|profile| profile.enabled.iter().any(|id| id == &record.id))
+                .map(|profile| profile.name.clone())
+                .collect();
+
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "id": record.id,
+                        "name": record.name,
+                        "version": record.version,
+                        "regions": record.regions,
+                        "source": record.source.as_ref().map(|source| source.provider.clone()),
+                        "source_path": record.source_path,
+                        "prepared_path": record.prepared_path,
+                        "targets": record.files,
+                        "enabled_in": enabled,
+                    })
+                );
+            } else {
+                println!("id         {}", record.id);
+                println!("name       {}", record.name);
+                println!("version    {}", record.version);
+                println!(
+                    "source     {}",
+                    record
+                        .source
+                        .as_ref()
+                        .map(|source| source.provider.clone())
+                        .filter(|provider| !provider.is_empty())
+                        .unwrap_or_else(|| "local".to_string())
+                );
+                println!("targets    {}", record.files.len());
+                for target in record.files.keys() {
+                    println!("  {target}");
+                }
+                println!(
+                    "prepared   {}",
+                    if record.prepared_path.is_empty() {
+                        "(not prepared yet)"
+                    } else {
+                        &record.prepared_path
+                    }
+                );
+                println!(
+                    "enabled in {}",
+                    if enabled.is_empty() {
+                        "no profile".to_string()
+                    } else {
+                        enabled.join(", ")
+                    }
+                );
+            }
+            ExitCode::SUCCESS
+        }
         "delete" => {
             let Some(mod_id) = positional.first().cloned() else {
                 eprintln!("delete needs a mod id");
@@ -253,6 +337,7 @@ fn main() -> ExitCode {
                 );
                 return ExitCode::from(2);
             };
+            let mut catalogue_title: Option<String> = None;
             let mod_id = match wanted.parse::<i64>() {
                 Ok(id) => id,
                 Err(_) => match umml_core::provider::browse(1, 25, &wanted, "updated") {
@@ -269,8 +354,10 @@ fn main() -> ExitCode {
                             .filter(|entry| entry.name.eq_ignore_ascii_case(wanted.trim()))
                             .collect();
                         if exact.len() == 1 {
+                            catalogue_title = Some(exact[0].name.clone());
                             exact[0].id
                         } else if matches.len() == 1 {
+                            catalogue_title = Some(matches[0].name.clone());
                             matches[0].id
                         } else {
                             eprintln!("several submissions match \"{wanted}\":");
@@ -294,9 +381,12 @@ fn main() -> ExitCode {
                         println!("{}", serde_json::to_string(&report).unwrap_or_default());
                     } else {
                         println!(
-                            "installed {} v{} — {} target(s), {} unmapped",
+                            "installed {} (mod id) v{} — {} target(s), {} unmapped",
                             report.id, report.version, report.targets, report.unmapped
                         );
+                        if let Some(title) = &catalogue_title {
+                            println!("catalogue title: {title}");
+                        }
                     }
                     ExitCode::SUCCESS
                 }
@@ -311,7 +401,13 @@ fn main() -> ExitCode {
             // answers every query with the same list is worse than no search.
             let query = positional.first().cloned().unwrap_or_default();
             match umml_core::provider::browse(page, limit, &query, "updated") {
-                Ok(entries) => {
+                Ok(mut entries) => {
+                    let needle = query.trim().to_lowercase();
+                    if !needle.is_empty() {
+                        // The endpoint matches loosely; an exact title first is
+                        // the difference between a list and an answer.
+                        entries.sort_by_key(|entry| !entry.name.to_lowercase().contains(&needle));
+                    }
                     if json {
                         println!("{}", serde_json::to_string(&entries).unwrap_or_default());
                     } else if entries.is_empty() {
@@ -322,10 +418,20 @@ fn main() -> ExitCode {
                             "id", "author", "downloads", "name"
                         );
                         for entry in &entries {
+                            let downloads = if entry.downloads > 0 {
+                                entry.downloads.to_string()
+                            } else {
+                                // The search endpoint does not return the count;
+                                // printing 0 would be a claim we cannot make.
+                                "-".to_string()
+                            };
                             println!(
                                 "{:<8}  {:<20}  {:>9}  {}",
-                                entry.id, entry.author, entry.downloads, entry.name
+                                entry.id, entry.author, downloads, entry.name
                             );
+                        }
+                        if !needle.is_empty() {
+                            println!("search matches titles, authors and descriptions; exact titles come first");
                         }
                         println!(
                             "{} result(s), page {page} — next page with --page {}",
@@ -643,6 +749,7 @@ Commands
   disable <mod-id>       Disable a mod in the selected profile
   profile list           Show profiles
   profile create <name>  Create an empty profile
+  info <mod-id>          Show one mod: source, targets, prepared path, profiles
   usage                  Disk used by each mod, and orphans
   delete <mod-id>        Delete a mod's files and its registry entry
   clean                  Delete directories the registry no longer references
@@ -668,6 +775,21 @@ running. A wrong or stale metadata key is reported, never worked around."
 /// The game keeps `meta` beside `dat` under `Persistent`.
 fn default_meta(dat: &Path) -> PathBuf {
     dat.parent().map(|parent| parent.join("meta")).unwrap_or_else(|| PathBuf::from("meta"))
+}
+
+/// Bytes as a person reads them.
+fn human_bytes(bytes: u64) -> String {
+    let value = bytes as f64;
+    const KB: f64 = 1024.0;
+    if value < KB {
+        format!("{bytes} B")
+    } else if value < KB * KB {
+        format!("{:.0} KB", value / KB)
+    } else if value < KB * KB * KB {
+        format!("{:.1} MB", value / (KB * KB))
+    } else {
+        format!("{:.2} GB", value / (KB * KB * KB))
+    }
 }
 
 /// Refuse to write while the game is running, and refuse to guess.

@@ -24,8 +24,34 @@ enum UserEvent {
     Reply(String),
 }
 
-fn content_type(path: &str) -> &'static str {
-    match path.rsplit('.').next().unwrap_or_default() {
+/// Append one command and its outcome where a user can read them.
+///
+/// The window has no console, so an error that is only on stderr is an error
+/// nobody sees.
+fn log_line(manager: &Path, request: &str, response: &str) {
+    use std::io::Write;
+
+    let directory = manager.join("logs");
+    if fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let Ok(mut file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory.join("ui.log"))
+    else {
+        return;
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    let command: String = request.chars().take(120).collect();
+    let outcome: String = response.chars().take(400).collect();
+    let _ = writeln!(file, "{stamp} {command} -> {outcome}");
+}
+
+fn content_type(path: &str) -> &'static str {    match path.rsplit('.').next().unwrap_or_default() {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "js" => "text/javascript; charset=utf-8",
@@ -144,6 +170,9 @@ The window is the graphical interface. For the command line, run `umml help`."
                         " -> ok".to_string()
                     }
                 );
+                // A window app has nowhere to print: leave a file the user can
+                // read when something looks broken.
+                log_line(Path::new(&manager), &body, &response);
                 let _ = proxy.send_event(UserEvent::Reply(response));
             });
         })

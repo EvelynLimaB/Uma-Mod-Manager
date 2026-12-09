@@ -14,6 +14,7 @@ let state = {
   profiles: ["Default"],
   profile: "Default",
   totalBytes: 0,
+  cacheBytes: 0,
   gameFound: false,
   manager: "",
   dat: "",
@@ -85,6 +86,7 @@ if (new URLSearchParams(location.search).has("mock")) {
         data = {
           profiles: state.profiles, profile: state.profile, mods: state.mods,
           total_bytes: state.mods.reduce((sum, mod) => sum + (mod.bytes || 0), 0),
+          cache_bytes: state.totalBytes,
           game_found: state.gameFound, manager: "C:/mock/UMML Manager",
         };
       } else if (request.cmd === "settings_get") {
@@ -197,7 +199,8 @@ function renderMods() {
   document.getElementById("storage").textContent =
     `${enabled}/${state.mods.length} enabled · ${formatBytes(state.totalBytes)}`;
   document.getElementById("storage-detail").textContent =
-    `${state.mods.length} mod(s), ${formatBytes(state.totalBytes)} on disk`;
+    `${state.mods.length} mod(s), ${formatBytes(state.totalBytes)} on disk` +
+    (state.cacheBytes ? `, download cache ${formatBytes(state.cacheBytes)}` : "");
 }
 
 function select(id) {
@@ -627,6 +630,7 @@ async function load() {
     state.profiles = data.profiles || ["Default"];
     state.profile = data.profile || "Default";
     state.totalBytes = data.total_bytes || 0;
+    state.cacheBytes = data.cache_bytes || 0;
     state.gameFound = Boolean(data.game_found);
     state.manager = data.manager || "";
     if (state.manager) document.getElementById("manager-path").value = state.manager;
