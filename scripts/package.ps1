@@ -1,19 +1,34 @@
-# Builds the shippable folder and its zip.
+# Builds the shippable folder, its checksums, and its zip.
 #
 #   pwsh -File scripts/package.ps1
+#   $env:UMML_SIGN_PFX = "C:\certs\umml.pfx"; $env:UMML_SIGN_PASSWORD = "..."
+#   pwsh -File scripts/package.ps1 -Sign
 #
-# The binaries are built into a staging target directory and *moved* into place
-# instead of copied: on this machine a copy of an unsigned build is refused by
-# Windows with "access denied", while a file that was built or renamed in place
-# runs. Moving keeps the artifact usable and still exercises the real layout.
+# Binaries are built into a staging target directory and *moved* into place instead
+# of copied: on this machine a copy of an unsigned build is refused by Windows with
+# "access denied", while a file that was built or renamed in place runs.
+#
+# Signing is optional on purpose. Without a certificate the package is still built,
+# and the README tells the user what Windows may do to it. With one, every binary is
+# signed with a timestamp and verified before it ships.
 
 param(
     [string]$Configuration = "release",
-    [string]$OutRoot = (Join-Path $PSScriptRoot "..\dist")
+    [string]$OutRoot = (Join-Path $PSScriptRoot "..\dist"),
+    [switch]$Sign
 )
 
 $ErrorActionPreference = "Stop"
+
+# Fail before a three-minute build if there is nothing to sign with.
+if ($Sign -and -not $env:UMML_SIGN_PFX -and -not $env:UMML_SIGN_THUMBPRINT) {
+    throw "nothing to sign with: set UMML_SIGN_PFX (+UMML_SIGN_PASSWORD) or UMML_SIGN_THUMBPRINT"
+}
+
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+# Normalise before using it in string replacements: `..\dist` would not match the
+# absolute paths Get-ChildItem returns, and the checksums would name the machine.
+$OutRoot = [System.IO.Path]::GetFullPath($OutRoot)
 $rust = Join-Path $repo "rust"
 
 $version = (Select-String -Path (Join-Path $rust "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
@@ -40,9 +55,70 @@ foreach ($name in $binaries) {
     Move-Item -Path $source -Destination (Join-Path $stage $name) -Force
 }
 
+# --- signing ---------------------------------------------------------------
+# Certificate routes (see docs/SIGNING.md): a PFX from Certum, or a certificate in
+# the store identified by thumbprint. SignPath signs in its own pipeline and is
+# configured in CI instead, so it does not need this branch.
+
+function Find-SignTool {
+    $command = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+    if (-not (Test-Path $kits)) { return $null }
+    return Get-ChildItem $kits -Directory |
+        Sort-Object Name -Descending |
+        ForEach-Object { Join-Path $_.FullName "x64\signtool.exe" } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+}
+
+$signed = $false
+if ($Sign) {
+    $signtool = Find-SignTool
+    if (-not $signtool) {
+        throw "signtool.exe not found. Install the Windows SDK or run without -Sign."
+    }
+    $pfx = $env:UMML_SIGN_PFX
+    $password = $env:UMML_SIGN_PASSWORD
+    $thumbprint = $env:UMML_SIGN_THUMBPRINT
+    if (-not $pfx -and -not $thumbprint) {
+        throw "nothing to sign with: set UMML_SIGN_PFX (+UMML_SIGN_PASSWORD) or UMML_SIGN_THUMBPRINT"
+    }
+
+    foreach ($name in $binaries) {
+        $exe = Join-Path $stage $name
+        if ($pfx) {
+            & $signtool sign /fd SHA256 /f $pfx /p $password `
+                /tr http://timestamp.digicert.com /td SHA256 $exe
+        }
+        else {
+            & $signtool sign /fd SHA256 /sha1 $thumbprint /sm `
+                /tr http://timestamp.digicert.com /td SHA256 $exe
+        }
+        if ($LASTEXITCODE -ne 0) { throw "signtool failed for $name" }
+        & $signtool verify /pa $exe
+        if ($LASTEXITCODE -ne 0) { throw "signature verification failed for $name" }
+        Write-Host "signed and verified $name"
+    }
+    $signed = $true
+}
+else {
+    Write-Host "not signing: pass -Sign with a certificate to produce a trusted package"
+}
+
+# --- contents -------------------------------------------------------------->
+
 Copy-Item -Path (Join-Path $repo "ui") -Destination (Join-Path $stage "ui") -Recurse
 Copy-Item -Path (Join-Path $repo "keys.json") -Destination (Join-Path $stage "keys.json")
 Copy-Item -Path (Join-Path $repo "docs\SURFACES.md") -Destination (Join-Path $stage "SURFACES.md")
+
+$signingNote = if ($signed) {
+    "Every executable in this package is code-signed and timestamped."
+}
+else {
+    "This build is NOT code-signed. On machines with an aggressive antivirus policy
+Windows may refuse to start it with only `"access denied`". See the section below."
+}
 
 $readme = @"
 Uma Mod Manager $version — Windows x64
@@ -53,7 +129,7 @@ A player-side mod manager for Umamusume Pretty Derby (Global).
 Run
 ---
   umml_ui.exe        the window
-  umml.exe help      the command line (13 verbs, --json everywhere)
+  umml.exe help      the command line (--json everywhere)
   umml-mcp.exe       MCP server over stdio for agents; read-only unless --allow-write
 
 The window needs the Microsoft Edge WebView2 runtime, which Windows 10 and 11
@@ -70,18 +146,25 @@ Where your data lives
 
 Nothing outside that folder and the game's own data folder is touched.
 
-Windows may refuse to start an unsigned build
----------------------------------------------
-This build is not code-signed. On machines with an aggressive antivirus policy the
-executable can be blocked before it runs, and Windows reports only "access denied".
-If that happens, either allow the file in Defender (Explorer → Properties →
-Unblock, or an antivirus exclusion for this folder), or build from source.
+Code signing
+------------
+$signingNote
+
+If Windows refuses the executable, allow it in your antivirus (an exclusion for
+this folder) or build from source; the package is usable either way.
 
 Undo
 ----
 Every apply captures the vanilla file first. "Restore vanilla" in the window — or
 `umml restore --dat <path>` — puts every file this manager owns back. The window
 refuses to write while the game is running, and so does the CLI.
+
+Checksums
+---------
+SHA256SUMS.txt lists every file in this package. Verify before running:
+
+  Get-FileHash umml.exe -Algorithm SHA256
+  Select-String -Path SHA256SUMS.txt -Pattern umml.exe
 
 Scope
 -----
@@ -90,13 +173,29 @@ Korea are not supported by this build.
 "@
 Set-Content -Path (Join-Path $stage "README.txt") -Value $readme -Encoding utf8
 
+# Checksums of the contents, then of the package itself next to it.
+$hashLines = Get-ChildItem $stage -Recurse -File |
+    Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
+    Sort-Object FullName |
+    ForEach-Object {
+        $relative = $_.FullName.Replace($stage, "").TrimStart('\')
+        $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+        "$hash  $relative"
+    }
+$hashLines | Set-Content -Path (Join-Path $stage "SHA256SUMS.txt") -Encoding ascii
+
 $zip = Join-Path $OutRoot "umml-$version-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $stage -DestinationPath $zip
 
+$zipHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+$zipName = Split-Path $zip -Leaf
+"$zipHash  $zipName" | Set-Content -Path (Join-Path $OutRoot "SHA256SUMS.txt") -Encoding ascii
+
 Write-Host ""
 Write-Host "folder: $stage"
 Write-Host "zip:    $zip"
-Get-ChildItem $stage -Recurse -File |
-    Sort-Object FullName |
-    ForEach-Object { "  {0,10:N0}  {1}" -f $_.Length, $_.FullName.Replace($stage, "").TrimStart('\') }
+Write-Host "sha256: $zipHash"
+if (-not $signed) {
+    Write-Host "unsigned: the README explains what Windows may do about it" -ForegroundColor Yellow
+}

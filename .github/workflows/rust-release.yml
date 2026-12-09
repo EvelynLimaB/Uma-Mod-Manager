@@ -1,0 +1,53 @@
+name: Rust release
+
+# Fires on a tag like rust-v0.1.0. The Python release workflow is untouched: this
+# one publishes the Rust engine's zip and its checksums.
+
+on:
+  push:
+    tags:
+      - "rust-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Test before shipping
+        working-directory: rust
+        run: cargo test --all-targets
+
+      - name: Package
+        run: pwsh -File scripts/package.ps1
+
+      # SignPath Foundation (free for OSS) signs server-side. Enable after the
+      # application is approved and the secrets exist; see docs/SIGNING.md.
+      #
+      # - name: Submit to SignPath
+      #   uses: signpath/github-action-submit-signing-request@v1
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+      #     project-slug: uma-mod-manager
+      #     signing-policy-slug: release-signing
+      #     artifact-configuration-slug: zip
+      #     github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      #     wait-for-completion: true
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/umml-*-windows-x64.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
