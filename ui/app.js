@@ -106,6 +106,9 @@ if (new URLSearchParams(location.search).has("mock")) {
       } else if (request.cmd === "files") {
         data = mockFiles[request.args.id] || [];
       } else if (request.cmd === "discover") {
+        // Recorded so a browser check can prove the page forwards the typed
+        // term instead of calling discover with an empty query.
+        window.__lastDiscover = request.args || {};
         data = entries;
       } else if (request.cmd === "install") {
         state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280 });
