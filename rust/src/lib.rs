@@ -21,3 +21,4 @@ pub mod safety;
 pub mod scope;
 pub mod target;
 pub mod ui_api;
+pub mod ui_bridge;

@@ -73,9 +73,14 @@ Commands:
 ```powershell
 cargo test --manifest-path rust/Cargo.toml
 cargo run --manifest-path rust/Cargo.toml --bin fixture_runner -- fixtures/<name>
+rust\target\release\umml.exe selftest --manager "$env:LOCALAPPDATA\UMML Manager"
 rust\target\release\umml.exe plan  --manager "$env:LOCALAPPDATA\UMML Manager" --profile Default --region global
 rust\target\release\umml.exe apply --manager ... --profile ... --dat ... --meta ...
 ```
+
+`selftest` audits the command surface the interface uses — same dispatcher, no
+window, no clicking — and exits non-zero on any failure. Apply is excluded on
+purpose: an audit must never write to the game.
 
 GUI from source (dev only):
 

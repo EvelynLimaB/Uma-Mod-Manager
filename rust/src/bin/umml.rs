@@ -35,7 +35,7 @@ fn main() -> ExitCode {
     while index < arguments.len() {
         let argument = arguments[index].clone();
         match argument.as_str() {
-            "plan" | "apply" | "import" | "prepare" => command = argument,
+            "plan" | "apply" | "import" | "prepare" | "selftest" => command = argument,
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -80,6 +80,32 @@ fn main() -> ExitCode {
     };
 
     match command.as_str() {
+        "selftest" => {
+            let checks = umml_core::ui_bridge::audit(&manager);
+            let mut failed = 0usize;
+            if json {
+                println!("{}", serde_json::to_string(&checks).unwrap_or_default());
+            } else {
+                for check in &checks {
+                    println!(
+                        "{}  {}  {}",
+                        if check.passed { "PASS" } else { "FAIL" },
+                        check.name,
+                        check.detail
+                    );
+                }
+            }
+            for check in &checks {
+                if !check.passed {
+                    failed += 1;
+                }
+            }
+            if failed > 0 {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
         "import" => {
             let Some(path) = positional.first().map(PathBuf::from) else {
                 eprintln!("import needs a path");
