@@ -229,7 +229,7 @@ groups, no packaging yet.
 
 | layer | number | what it proves |
 |---|---|---|
-| unit + integration | 125 | behaviour on crafted inputs |
+| unit + integration | 127 | behaviour on crafted inputs |
 | adversarial (`tests/adversarial.rs`) | 19 | the code refuses to leave its root, panic, or trust garbage |
 | deep adversarial (`tests/adversarial_deep.rs`) | 6 | concurrent writers, Windows device names, tampered baselines, poisoned journals, 7z caps |
 | journey (`scripts/user-journey.ps1`) | 7 steps | an empty folder becomes an installed, planned, deleted mod |
