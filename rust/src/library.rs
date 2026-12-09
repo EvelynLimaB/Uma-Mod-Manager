@@ -31,7 +31,7 @@ pub enum LibraryError {
     MissingLibrary(PathBuf),
     UnknownMod(String),
     /// No source file produced a target; the mod cannot be deployed.
-    NothingPrepared { unmapped: usize },
+    NothingPrepared { unmapped: usize, not_bundles: usize },
 }
 
 impl fmt::Display for LibraryError {
@@ -43,9 +43,9 @@ impl fmt::Display for LibraryError {
                 write!(formatter, "missing library file: {}", path.display())
             }
             Self::UnknownMod(id) => write!(formatter, "unknown mod: {id}"),
-            Self::NothingPrepared { unmapped } => write!(
+            Self::NothingPrepared { unmapped, not_bundles } => write!(
                 formatter,
-                "no compatible assets: {unmapped} bundle(s) are not in this game version's metadata; the mod was built for another version"
+                "no compatible assets: {unmapped} bundle(s) are not in this game version's metadata and {not_bundles} file(s) are not UnityFS bundles"
             ),
         }
     }
@@ -122,13 +122,24 @@ pub fn prepare_mod(
                     .not_bundles
                     .push(file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
             }
+            // An unreadable bundle is skipped and reported, like the reference
+            // build does with its "missing" counter: one bad file must not fail a
+            // whole install. If nothing at all prepares, that is still an error.
+            Err(PrepareError::Bundle(_)) => {
+                report
+                    .not_bundles
+                    .push(file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+            }
             Err(PrepareError::Unmapped(name)) => report.unmapped.push(name),
             Err(error) => return Err(error.into()),
         }
     }
 
     if files.is_empty() {
-        return Err(LibraryError::NothingPrepared { unmapped: report.unmapped.len() });
+        return Err(LibraryError::NothingPrepared {
+            unmapped: report.unmapped.len(),
+            not_bundles: report.not_bundles.len(),
+        });
     }
 
     let records = registry

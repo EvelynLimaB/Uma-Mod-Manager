@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub enum UiError {
@@ -49,6 +49,24 @@ impl From<ApplyError> for UiError {
 impl From<io::Error> for UiError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<crate::import::ImportError> for UiError {
+    fn from(error: crate::import::ImportError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
+impl From<crate::library::LibraryError> for UiError {
+    fn from(error: crate::library::LibraryError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
+impl From<crate::meta::MetaError> for UiError {
+    fn from(error: crate::meta::MetaError) -> Self {
+        Self::Invalid(error.to_string())
     }
 }
 
@@ -143,6 +161,72 @@ pub fn discover(
     sort: &str,
 ) -> Result<Vec<crate::provider::CatalogEntry>, UiError> {
     crate::provider::browse(page, per_page, query, sort).map_err(UiError::Invalid)
+}
+
+/// Hard cap for a provider download.
+pub const MAX_DOWNLOAD: u64 = 8 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+pub struct InstallReport {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub targets: usize,
+    pub unmapped: usize,
+}
+
+/// Download one submission, import it and prepare it, in one step.
+///
+/// Preparation needs the metadata key, which rotates with maintenance; it comes
+/// from the caller or from settings, never from a constant here.
+pub fn install(
+    manager: &Path,
+    mod_id: i64,
+    file_id: Option<i64>,
+    key: Option<&str>,
+) -> Result<InstallReport, UiError> {
+    let files = crate::provider::files(mod_id).map_err(UiError::Invalid)?;
+    let entry = match file_id {
+        Some(wanted) => files.iter().find(|file| file.id == wanted),
+        None => files.first(),
+    }
+    .ok_or_else(|| UiError::Invalid(format!("submission {mod_id} has no matching file")))?;
+
+    let safe_name = Path::new(&entry.name)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("download-{mod_id}.bin"));
+    let download = manager.join("cache").join("downloads").join(&safe_name);
+    crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
+
+    let imported = crate::import::import_archive(manager, &download, None)?;
+
+    let settings = settings_get(manager)?;
+    let meta_key = key
+        .map(str::to_string)
+        .or_else(|| settings.get("meta_key").and_then(|value| value.as_str()).map(str::to_string))
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| UiError::Invalid("the metadata key is not configured; set it in Settings".to_string()))?;
+    let key = crate::meta::MetadataKey::parse(&meta_key)?;
+
+    let meta_path = settings
+        .get("meta_path")
+        .and_then(|value| value.as_str())
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+        .ok_or_else(|| UiError::Invalid("the metadata database is not configured".to_string()))?;
+
+    let metadata = crate::meta::Metadata::open(&meta_path, &key)
+        .map_err(|error| UiError::Invalid(error.to_string()))?;
+    let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
+
+    Ok(InstallReport {
+        id: imported.id,
+        name: imported.name,
+        version: imported.version,
+        targets: prepared.targets.len(),
+        unmapped: prepared.unmapped.len(),
+    })
 }
 
 /// Apply a profile. The caller is responsible for the game being closed.

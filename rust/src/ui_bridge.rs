@@ -65,6 +65,12 @@ pub fn handle(manager: &Path, body: &str) -> String {
                 ui_api::discover(page, per_page, text_arg(&args, "query"), text_arg(&args, "sort")),
             )
         }
+        "install" => {
+            let mod_id = args.get("id").and_then(Value::as_i64).unwrap_or(0);
+            let file_id = args.get("fileId").and_then(Value::as_i64);
+            let key = args.get("key").and_then(Value::as_str);
+            reply(id, ui_api::install(manager, mod_id, file_id, key))
+        }
         "apply" => {
             let dat = text_arg(&args, "dat");
             if dat.is_empty() {

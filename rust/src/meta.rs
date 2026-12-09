@@ -136,9 +136,17 @@ pub struct Metadata {
 impl Metadata {
     pub fn open(path: &Path, key: &MetadataKey) -> Result<Self, MetaError> {
         // SQLite URIs want forward slashes on Windows.
-        let path = path.to_string_lossy().replace('\\', "/");
-        let uri = CString::new(format!("file:{path}?hexkey={}", key.as_hex()))
-            .map_err(|_| MetaError::InvalidKey("path contains a NUL byte".to_string()))?;
+        let path_text = path.to_string_lossy().replace('\\', "/");
+        // The reference build often records a decrypted copy as the metadata path.
+        // A plain database rejects a key, so decide by the file header instead of
+        // guessing from the name.
+        let encrypted = !is_plain_sqlite(path)?;
+        let uri = if encrypted {
+            format!("file:{path_text}?hexkey={}", key.as_hex())
+        } else {
+            format!("file:{path_text}")
+        };
+        let uri = CString::new(uri).map_err(|_| MetaError::InvalidKey("path contains a NUL byte".to_string()))?;
         let mut handle: *mut c_void = ptr::null_mut();
         let code = unsafe {
             sqlite3_open_v2(
@@ -278,6 +286,20 @@ impl fmt::Debug for Metadata {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Metadata")
     }
+}
+
+/// Whether the file starts with the plain SQLite header.
+///
+/// The reference build often records the decrypted copy as its metadata path. A
+/// plain database rejects a key, so the header decides, not the file name.
+fn is_plain_sqlite(path: &Path) -> Result<bool, MetaError> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).map_err(|error| MetaError::Open(error.to_string()))?;
+    let mut header = [0u8; 16];
+    let read = file
+        .read(&mut header)
+        .map_err(|error| MetaError::Open(error.to_string()))?;
+    Ok(read == 16 && &header == b"SQLite format 3\0")
 }
 
 unsafe fn error_message(handle: *mut c_void) -> String {

@@ -36,6 +36,25 @@ pub fn asset_bundle_name(bytes: &[u8]) -> Result<Option<String>, BundleError> {
     if !unityfs::is_unity_bundle(bytes) {
         return Err(BundleError::NotABundle);
     }
+    // The parser panics on some real bundles (an unreported `.resS` case, and at
+    // least one capacity overflow). A third-party parser must not take the
+    // application down, so a panic becomes an error — and its message is not
+    // printed, because a panic here is an expected input condition, not a bug in
+    // this process.
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| parse_name(bytes)));
+    std::panic::set_hook(previous);
+    match outcome {
+        Ok(result) => result,
+        Err(_) => Err(BundleError::Read("the bundle parser panicked".to_string())),
+    }
+}
+
+fn parse_name(bytes: &[u8]) -> Result<Option<String>, BundleError> {
+    if !unityfs::is_unity_bundle(bytes) {
+        return Err(BundleError::NotABundle);
+    }
     let mut reader = Reader::new(bytes.to_vec(), unityfs::UnityVersion::default());
     let bundle = Bundle::read(&mut reader).map_err(BundleError::Read)?;
     let engine_version = bundle.engine_version;

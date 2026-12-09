@@ -5,8 +5,8 @@
 //! place where history is kept, so a repeated import is refused rather than
 //! silently replaced.
 
-use crate::safety::{normalize_relative_path, path_under, SafetyError};
-use serde_json::Value;
+use crate::safety::{atomic_write, normalize_relative_path, path_under, read_text, SafetyError};
+use serde_json::{json, Value};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -104,6 +104,13 @@ pub fn import_folder(
     let declared = id_override
         .map(str::to_string)
         .or_else(|| manifest.get("id").and_then(Value::as_str).map(str::to_string))
+        // Legacy UMML packages carry `setting.json` without an id; the folder name
+        // is the id there, which is what the reference build does too.
+        .or_else(|| {
+            root.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| !name.starts_with("import-"))
+        })
         .unwrap_or_default();
     let id = sanitize_id(&declared);
     if id.is_empty() {
@@ -130,7 +137,42 @@ pub fn import_folder(
     fs::create_dir_all(&destination)?;
     copy_tree(&root, &destination)?;
 
-    Ok(ImportedMod { id, name, version, source_path: destination })
+    let imported = ImportedMod { id, name, version, source_path: destination };
+    register(manager, &imported)?;
+    Ok(imported)
+}
+
+/// Add the imported version to the registry. The reference build does the same,
+/// and without it the mod exists on disk but cannot be resolved.
+fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {
+    let path = manager.join("mods.json");
+    let mut document: Value = if path.is_file() {
+        serde_json::from_str(&read_text(&path)?)?
+    } else {
+        json!({"version": 2, "mods": []})
+    };
+
+    let mods = document
+        .get_mut("mods")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| ImportError::MissingId(path.clone()))?;
+    if mods
+        .iter()
+        .any(|item| item.get("id").and_then(Value::as_str) == Some(imported.id.as_str()))
+    {
+        return Ok(());
+    }
+    mods.push(json!({
+        "id": imported.id,
+        "name": imported.name,
+        "version": imported.version,
+        "regions": [],
+        "source_path": imported.source_path.to_string_lossy(),
+        "prepared_path": "",
+        "files": {},
+    }));
+    atomic_write(&path, &serde_json::to_vec_pretty(&document)?)?;
+    Ok(())
 }
 
 /// Import a zip or 7z archive by extracting it and importing the result.

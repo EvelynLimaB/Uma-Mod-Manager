@@ -6,6 +6,8 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::io::Read;
+use std::path::Path;
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
@@ -105,6 +107,80 @@ fn client() -> Agent {
     config.into()
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FileEntry {
+    pub id: i64,
+    pub name: String,
+    pub size: i64,
+    pub url: String,
+}
+
+/// Parse the `_aFiles` array of a `Mod/{id}` response.
+pub fn parse_files(body: &str) -> Result<Vec<FileEntry>, String> {
+    let document: Value = serde_json::from_str(body).map_err(|error| error.to_string())?;
+    let files = document
+        .get("_aFiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "submission response has no files".to_string())?;
+
+    Ok(files
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("_idRow").and_then(Value::as_i64)?;
+            let url = item
+                .get("_sDownloadUrl")
+                .or_else(|| item.get("_sDownloadUrlArchive"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| format!("https://gamebanana.com/dl/{id}"));
+            Some(FileEntry {
+                id,
+                name: item
+                    .get("_sFile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("download.bin")
+                    .to_string(),
+                size: item.get("_nFilesize").and_then(Value::as_i64).unwrap_or(0),
+                url,
+            })
+        })
+        .collect())
+}
+
+/// Files offered by one submission.
+pub fn files(mod_id: i64) -> Result<Vec<FileEntry>, String> {
+    let url = format!(
+        "https://gamebanana.com/apiv11/Mod/{mod_id}?_csvProperties=_idRow,_sName,_aFiles"
+    );
+    let mut response = client()
+        .get(&url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| error.to_string())?;
+    let body = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    parse_files(&body)
+}
+
+/// Download one file to `destination`, bounded.
+pub fn download(url: &str, destination: &Path, limit: u64) -> Result<u64, String> {
+    let mut response = client()
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| error.to_string())?;
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut reader = response.body_mut().as_reader();
+    let mut file = std::fs::File::create(destination).map_err(|error| error.to_string())?;
+    let copied = std::io::copy(&mut reader.take(limit), &mut file).map_err(|error| error.to_string())?;
+    Ok(copied)
+}
+
 /// Percent-encode a query string; only what the provider needs.
 fn encode(value: &str) -> String {    let mut output = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -154,5 +230,24 @@ mod tests {
     fn encodes_a_search_query() {
         assert_eq!(encode("dad rudolf"), "dad+rudolf");
         assert_eq!(encode("a/b"), "a%2Fb");
+    }
+
+    #[test]
+    fn parses_the_file_list() {
+        let body = r#"{"_aFiles": [
+          {"_idRow": 1765152, "_sFile": "mod.zip", "_nFilesize": 1234, "_sDownloadUrl": "https://x/y.zip"},
+          {"_idRow": 99, "_sFile": "other.7z", "_nFilesize": 1}
+        ]}"#;
+        let files = parse_files(body).expect("parse");
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].name, "mod.zip");
+        assert_eq!(files[0].url, "https://x/y.zip");
+        // No explicit URL falls back to the documented /dl/ route.
+        assert_eq!(files[1].url, "https://gamebanana.com/dl/99");
+    }
+
+    #[test]
+    fn rejects_a_submission_without_files() {
+        assert!(parse_files("{}").is_err());
     }
 }

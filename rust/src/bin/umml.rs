@@ -35,7 +35,9 @@ fn main() -> ExitCode {
     while index < arguments.len() {
         let argument = arguments[index].clone();
         match argument.as_str() {
-            "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" => command = argument,
+            "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install" => {
+                command = argument
+            }
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -80,6 +82,30 @@ fn main() -> ExitCode {
     });
 
     match command.as_str() {
+        "install" => {
+            let Some(mod_id) = positional.first().and_then(|value| value.parse::<i64>().ok()) else {
+                eprintln!("install needs a submission id");
+                return ExitCode::from(2);
+            };
+            let file_id = positional.get(1).and_then(|value| value.parse::<i64>().ok());
+            match umml_core::ui_api::install(&manager, mod_id, file_id, key.as_deref()) {
+                Ok(report) => {
+                    if json {
+                        println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                    } else {
+                        println!(
+                            "installed {} v{} — {} target(s), {} unmapped",
+                            report.id, report.version, report.targets, report.unmapped
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "discover" => match umml_core::provider::browse(1, 10, "", "updated") {
             Ok(entries) => {
                 if json {
