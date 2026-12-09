@@ -54,6 +54,22 @@ fn argument(name: &str) -> Option<String> {
     None
 }
 
+/// Refuse to write while the game is running, and refuse to guess.
+fn game_running() -> Result<bool, String> {
+    if std::env::consts::OS != "windows" {
+        return Ok(false);
+    }
+    let output = std::process::Command::new("tasklist")
+        .args(["/FO", "CSV", "/NH"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("tasklist exited with {}", output.status));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    Ok(text.contains("umamusume"))
+}
+
 /// The Windows manager root, matching the reference build.
 fn default_manager() -> PathBuf {
     match std::env::var("LOCALAPPDATA") {
@@ -92,16 +108,44 @@ fn handle_message(manager: &Path, body: &str) -> String {
         "settings_set" => reply(id, ui_api::settings_set(manager, &args)),
         "apply" => {
             let dat = text_arg(&args, "dat");
-            let meta = text_arg(&args, "meta");
-            if dat.is_empty() || meta.is_empty() {
-                return json!({"id": id, "ok": false, "error": "apply needs dat and meta"}).to_string();
+            if dat.is_empty() {
+                return json!({"id": id, "ok": false, "error": "apply needs the game data directory"}).to_string();
+            }
+            let meta = {
+                let provided = text_arg(&args, "meta");
+                if !provided.is_empty() {
+                    PathBuf::from(provided)
+                } else {
+                    // Prefer the metadata path the reference build recorded: it may
+                    // be the decrypted cache, which is what its prepared records
+                    // were fingerprinted against.
+                    let recorded = ui_api::settings_get(manager)
+                        .ok()
+                        .and_then(|value| value.get("meta_path").and_then(Value::as_str).map(PathBuf::from))
+                        .filter(|path| path.is_file());
+                    recorded.unwrap_or_else(|| {
+                        Path::new(dat)
+                            .parent()
+                            .map(|parent| parent.join("meta"))
+                            .unwrap_or_else(|| PathBuf::from("meta"))
+                    })
+                }
+            };
+            match game_running() {
+                Ok(true) => {
+                    return json!({"id": id, "ok": false, "error": "the game is running; close it before applying"}).to_string()
+                }
+                Err(error) => {
+                    return json!({"id": id, "ok": false, "error": format!("could not check the game process: {error}")}).to_string()
+                }
+                Ok(false) => {}
             }
             reply(
                 id,
                 ui_api::apply(
                     manager,
                     Path::new(dat),
-                    Path::new(meta),
+                    &meta,
                     text_arg(&args, "profile"),
                     text_arg(&args, "region"),
                 ),

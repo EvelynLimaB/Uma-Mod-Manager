@@ -96,10 +96,65 @@ document.getElementById("theme-select").addEventListener("change", (event) => {
   call("settings_set", { theme: event.target.value });
 });
 
+function currentProfile() {
+  return document.getElementById("profile-select").value || "Default";
+}
+
+function resultText(message) {
+  document.getElementById("result").textContent = message;
+}
+
+document.getElementById("dat-path").addEventListener("change", (event) => {
+  call("settings_set", { dat_path: event.target.value });
+});
+
+document.getElementById("meta-key").addEventListener("change", (event) => {
+  call("settings_set", { meta_key: event.target.value });
+});
+
+document.getElementById("plan-button").addEventListener("click", async () => {
+  const response = await call("plan", { profile: currentProfile() });
+  if (!response || !response.ok) {
+    resultText(response ? response.error : "no bridge");
+    return;
+  }
+  const data = response.data;
+  const blockers = data.blockers || [];
+  resultText(`${data.claims.length} claim(s), ${blockers.length} blocker(s)`);
+  document.getElementById("conflict-note").textContent = blockers.length
+    ? blockers.join(" · ")
+    : `${data.claims.length} target(s) will be installed by this profile.`;
+});
+
+document.getElementById("apply").addEventListener("click", async () => {
+  const dat = document.getElementById("dat-path").value.trim();
+  if (!dat) {
+    resultText("set the game data directory in Settings first");
+    return;
+  }
+  resultText("applying…");
+  const response = await call("apply", { dat, profile: currentProfile() });
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  resultText(`installed ${data.installed}, restored ${data.restored}, unchanged ${data.unchanged}`);
+});
+
 document.getElementById("remove").addEventListener("click", () => {
   document.getElementById("conflict-note").textContent =
     "Removing a mod rewrites the registry. The files stay in the library, which is why the action is called Remove and not Delete.";
 });
+
+async function loadSettings() {
+  const response = await call("settings_get");
+  if (!response || !response.ok) return;
+  const settings = response.data || {};
+  if (settings.dat_path) document.getElementById("dat-path").value = settings.dat_path;
+  if (settings.meta_key) document.getElementById("meta-key").value = settings.meta_key;
+  if (settings.theme) document.documentElement.dataset.theme = settings.theme;
+}
 
 async function load() {
   if (!bridged()) {
@@ -108,6 +163,7 @@ async function load() {
     select(mods[0].id);
     return;
   }
+  await loadSettings();
   const response = await call("library_summary");
   if (response && response.ok) {
     setBridgePill("bridge: live");
