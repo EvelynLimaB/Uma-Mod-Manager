@@ -9,7 +9,6 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -144,6 +143,7 @@ pub fn diagnose(manager: &Path, index: &dyn TargetIndex) -> Result<Vec<FileDiagn
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     struct Layout {
         root: std::path::PathBuf,

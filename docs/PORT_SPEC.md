@@ -22,6 +22,12 @@ injection, any in-game overlay.
 Linux must run, not be polished: one supported distribution, no bundled browser
 engine (see §10).
 
+Option groups (`option_groups`) are recorded but **not resolved** in v1: a
+profile that selects a variant is refused rather than deployed with the default
+selection. Silent substitution — looking successful while installing different
+bytes — is the failure that rule prevents. A profile with no selection deploys
+the default set, which `files` already represents.
+
 ## 2. Method: behaviour as oracle
 
 A fixture is a directory:

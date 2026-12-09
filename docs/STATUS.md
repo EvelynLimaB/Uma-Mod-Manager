@@ -26,7 +26,7 @@ trust memory over this file.
 | `baseline` | scoped baseline, `VerifiedBaseline`, `restore` gated by type |
 | `deploy` | capture/restore on disk, ownership check in the restore path |
 | `diagnose` | read-only attribution and orphan detection, injected metadata index |
-| `claims` | reads the reference library (`mods.json`, `profiles.json`, prepared paths) |
+| `claims` | reads the reference library (`mods.json`, `profiles.json`, prepared paths); a profile that selects option groups is refused instead of silently defaulted |
 | `meta` | encrypted metadata via SQLite3MC; key from configuration, not code; asset path → `(bundle, key)`; a stale key is reported as such |
 | `bundle` | AssetBundle name from a UnityFS bundle, variant suffix stripped; `.resS` entries skipped because the crate panics on them |
 | `prepare` | source bundle → metadata → target path and key → rolling XOR from byte 256 → prepared bytes; verified byte-identical to the reference cache |

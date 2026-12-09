@@ -1,0 +1,22 @@
+{
+  "mods": [
+    {
+      "files": {
+        "dd/a": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"
+      },
+      "id": "m1",
+      "name": "Configurable",
+      "option_groups": {
+        "color": {
+          "kind": "single"
+        }
+      },
+      "prepared_path": "{{PREPARED}}",
+      "regions": [
+        "global"
+      ],
+      "version": "1"
+    }
+  ],
+  "version": 2
+}

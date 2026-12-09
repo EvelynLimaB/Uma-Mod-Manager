@@ -1,0 +1,17 @@
+{
+  "profiles": [
+    {
+      "enabled": [
+        "m1"
+      ],
+      "name": "On",
+      "options": {
+        "m1": {
+          "color": "red"
+        }
+      },
+      "region": "global"
+    }
+  ],
+  "version": 2
+}

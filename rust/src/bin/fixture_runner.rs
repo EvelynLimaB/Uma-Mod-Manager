@@ -83,7 +83,9 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
         fs::copy(fixture.join("meta"), &meta)?;
     }
 
-    materialize(&fixture.join("input/game"), &game, &[], &[])?;
+    if fixture.join("input/game").is_dir() {
+        materialize(&fixture.join("input/game"), &game, &[], &[])?;
+    }
     let target = TargetId::of_path(&dat)?;
 
     let values = vec![
@@ -98,7 +100,9 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
         .iter()
         .map(|(key, value)| (key.clone(), escape_json(value)))
         .collect();
-    materialize(&fixture.join("input/manager"), &manager, &values, &escaped)?;
+    if fixture.join("input/manager").is_dir() {
+        materialize(&fixture.join("input/manager"), &manager, &values, &escaped)?;
+    }
     if fixture.join("input/prepared").is_dir() {
         materialize(
             &fixture.join("input/prepared"),

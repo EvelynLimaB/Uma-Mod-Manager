@@ -8,7 +8,6 @@ use crate::safety::normalize_relative_path;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -42,6 +41,10 @@ pub struct Record {
     /// Optional declaration of the game version this package was built against.
     #[serde(default)]
     pub compatibility: Option<Compatibility>,
+    /// Creator-declared variant groups. This build records them only to know that
+    /// a profile selection cannot be honoured yet.
+    #[serde(default)]
+    pub option_groups: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +62,9 @@ pub struct ProfileRecord {
     pub region: String,
     #[serde(default)]
     pub installation_key: String,
+    /// Per-mod selections. Empty means "use the package default".
+    #[serde(default)]
+    pub options: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +187,24 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
             resolution.blockers.push(format!("{mod_id}: not prepared"));
             continue;
         }
+        // Variant groups are not resolved by this build. Applying the default set
+        // when the profile asked for something else would be silently wrong, so a
+        // selection is a blocker. No selection means "default", which `files`
+        // already represents.
+        if !record.option_groups.is_empty() {
+            let selects = profile
+                .options
+                .get(mod_id)
+                .and_then(|value| value.as_object())
+                .map(|value| !value.is_empty())
+                .unwrap_or(false);
+            if selects {
+                resolution.blockers.push(format!(
+                    "{mod_id}: the profile selects option groups, which this build cannot resolve yet; use the default selection or the reference build"
+                ));
+                continue;
+            }
+        }
         if record.prepared_path.is_empty() {
             resolution.blockers.push(format!("{mod_id}: prepared path is empty"));
             continue;
@@ -224,4 +248,75 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
     resolution.blockers.sort();
     resolution.blockers.dedup();
     Ok(resolution)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
+
+    struct Layout {
+        root: PathBuf,
+    }
+
+    impl Layout {
+        fn new(name: &str, selected: serde_json::Value) -> Self {
+            let root = std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).expect("root");
+            let mods = json!({
+                "version": 2,
+                "mods": [{
+                    "id": "m1",
+                    "name": "Configurable",
+                    "version": "1",
+                    "regions": ["global"],
+                    "prepared_path": root.join("prepared").to_string_lossy(),
+                    "files": {"dd/a": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"},
+                    "option_groups": {"color": {"kind": "single"}}
+                }]
+            });
+            let profiles = json!({
+                "version": 2,
+                "profiles": [{
+                    "name": "On",
+                    "enabled": ["m1"],
+                    "region": "global",
+                    "options": {"m1": selected}
+                }]
+            });
+            fs::write(root.join("mods.json"), mods.to_string()).expect("mods");
+            fs::write(root.join("profiles.json"), profiles.to_string()).expect("profiles");
+            Self { root }
+        }
+    }
+
+    impl Drop for Layout {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn the_default_selection_is_allowed() {
+        let layout = Layout::new("default", json!({}));
+        let resolution = resolve(&layout.root, "On", "").expect("resolve");
+        assert!(!resolution.is_blocked(), "{:?}", resolution.blockers);
+        assert_eq!(resolution.claims.len(), 1);
+    }
+
+    #[test]
+    fn a_profile_selection_is_refused_rather_than_silently_defaulted() {
+        let layout = Layout::new("selected", json!({"color": "red"}));
+        let resolution = resolve(&layout.root, "On", "").expect("resolve");
+        assert!(resolution.is_blocked());
+        assert!(
+            resolution.blockers[0].contains("cannot resolve"),
+            "{}",
+            resolution.blockers[0]
+        );
+        assert!(resolution.claims.is_empty(), "no claim may survive a blocker");
+    }
 }
