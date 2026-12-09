@@ -15,6 +15,9 @@ sevenz-rust = "0.6"
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
 tao = "0.38.0"
 wry = "0.58.2"
+# Native file dialogs. The Linux path uses the XDG portal instead of GTK so the
+# binary does not need GTK headers to build; Windows uses the system dialog.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [build-dependencies]
 cc = "1"

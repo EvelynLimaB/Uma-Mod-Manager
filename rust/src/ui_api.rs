@@ -10,6 +10,7 @@ use crate::safety::{atomic_write, read_text};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -77,20 +78,46 @@ pub struct ModRow {
     pub version: String,
     pub source: String,
     pub state: String,
+    /// Whether the selected profile will install this mod.
+    pub enabled: bool,
+    /// Bytes used by the sources and the prepared targets.
+    pub bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
 pub struct LibrarySummary {
     pub profiles: Vec<String>,
+    pub profile: String,
     pub mods: Vec<ModRow>,
+    pub total_bytes: u64,
+    /// Whether the game was found, so the interface can offer a first step
+    /// instead of a path field the user has to fill by hand.
+    pub game_found: bool,
+    /// Where the library, profiles and backups live, for the Settings screen.
+    pub manager: String,
 }
 
-/// What the Library screen shows: profiles and every imported mod with its state.
-pub fn library_summary(manager: &Path) -> Result<LibrarySummary, UiError> {
-    let records = claims::load_records(manager)?;
-    let profiles = claims::load_profiles(manager)?;
+/// What the Library screen shows: profiles, the selected one, and every imported
+/// mod with its state and whether that profile installs it.
+pub fn library_summary(
+    manager: &Path,
+    requested: Option<&str>,
+) -> Result<LibrarySummary, UiError> {
+    let records = claims::load_records(manager).unwrap_or_default();
+    let profiles = claims::load_profiles(manager).unwrap_or_default();
 
-    let mods = records
+    let profile = requested
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(|| profiles.first().map(|profile| profile.name.clone()))
+        .unwrap_or_else(|| "Default".to_string());
+    let enabled: Vec<String> = profiles
+        .iter()
+        .find(|item| item.name == profile)
+        .map(|item| item.enabled.clone())
+        .unwrap_or_default();
+
+    let mods: Vec<ModRow> = records
         .iter()
         .map(|record| ModRow {
             id: record.id.clone(),
@@ -107,12 +134,216 @@ pub fn library_summary(manager: &Path) -> Result<LibrarySummary, UiError> {
             } else {
                 "ready".to_string()
             },
+            enabled: enabled.iter().any(|id| id == &record.id),
+            bytes: directory_size(&manager.join("sources").join(&record.id))
+                + directory_size(&manager.join("prepared").join(&record.id)),
         })
         .collect();
+    let total_bytes = mods.iter().map(|mod_row| mod_row.bytes).sum();
 
     Ok(LibrarySummary {
         profiles: profiles.into_iter().map(|profile| profile.name).collect(),
+        profile,
         mods,
+        total_bytes,
+        game_found: crate::install_detect::find().is_some(),
+        manager: manager.to_string_lossy().into_owned(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct DetectReport {
+    pub found: bool,
+    pub game: String,
+    pub dat_path: String,
+    pub meta_path: String,
+    pub source: String,
+}
+
+/// Find the game and record it, filling only what is missing.
+///
+/// A path the user typed is never replaced by a guess: detection exists to
+/// remove a question, not to overrule an answer.
+pub fn detect(manager: &Path) -> Result<DetectReport, UiError> {
+    let Some(found) = crate::install_detect::find() else {
+        return Ok(DetectReport {
+            found: false,
+            game: String::new(),
+            dat_path: String::new(),
+            meta_path: String::new(),
+            source: "not found in any Steam library or usual folder".to_string(),
+        });
+    };
+
+    let existing = settings_get(manager).unwrap_or_else(|_| json!({}));
+    let recorded_meta = existing.get("meta_path").and_then(Value::as_str).unwrap_or("");
+    let dat_path = found.dat.to_string_lossy().into_owned();
+    let game_path = found.game.to_string_lossy().into_owned();
+    let meta_path = found.meta.to_string_lossy().into_owned();
+
+    let mut patch = json!({ "dat_path": dat_path, "game_path": game_path });
+    if !Path::new(recorded_meta).is_file() {
+        patch["meta_path"] = json!(meta_path);
+    }
+    settings_set(manager, &patch)?;
+
+    Ok(DetectReport {
+        found: true,
+        game: game_path,
+        dat_path: found.dat.to_string_lossy().into_owned(),
+        meta_path: found.meta.to_string_lossy().into_owned(),
+        source: found.source,
+    })
+}
+
+/// Native folder picker. An empty string means the user cancelled, which is not
+/// an error and must not be reported as one.
+pub fn pick_folder() -> String {
+    rfd::FileDialog::new()
+        .set_title("Select a mod folder")
+        .pick_folder()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Native archive picker for the formats the importer accepts.
+pub fn pick_archive() -> String {
+    rfd::FileDialog::new()
+        .set_title("Select a mod archive")
+        .add_filter("Mod archive", &["zip", "7z", "rar"])
+        .add_filter("All files", &["*"])
+        .pick_file()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn profiles_document(manager: &Path) -> Result<Value, UiError> {    let path = manager.join("profiles.json");
+    if !path.is_file() {
+        return Ok(json!({"version": 2, "profiles": []}));
+    }
+    Ok(serde_json::from_str(&read_text(&path)?)?)
+}
+
+fn save_profiles(manager: &Path, document: &Value) -> Result<(), UiError> {
+    let path = manager.join("profiles.json");
+    atomic_write(&path, &serde_json::to_vec_pretty(document)?)?;
+    Ok(())
+}
+
+/// A library with no profile cannot install anything, so one is created on
+/// demand. Importing a mod should never require a setup step first.
+pub fn ensure_default_profile(manager: &Path) -> Result<String, UiError> {
+    let mut document = profiles_document(manager)?;
+    let profiles = document
+        .get_mut("profiles")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("profiles.json has no profiles array".to_string()))?;
+    if let Some(name) = profiles
+        .first()
+        .and_then(|profile| profile.get("name"))
+        .and_then(Value::as_str)
+    {
+        return Ok(name.to_string());
+    }
+    profiles.push(json!({"name": "Default", "enabled": [], "region": "global"}));
+    save_profiles(manager, &document)?;
+    Ok("Default".to_string())
+}
+
+/// Turn a mod on or off in one profile. This is the checkbox every mod manager
+/// has and this one did not.
+pub fn set_enabled(
+    manager: &Path,
+    profile: &str,
+    mod_id: &str,
+    enabled: bool,
+) -> Result<bool, UiError> {
+    let known = claims::load_records(manager)
+        .map(|records| records.iter().any(|record| record.id == mod_id))
+        .unwrap_or(false);
+    if enabled && !known {
+        return Err(UiError::Invalid(format!("{mod_id} is not in the library")));
+    }
+
+    let mut document = profiles_document(manager)?;
+    let profiles = document
+        .get_mut("profiles")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("profiles.json has no profiles array".to_string()))?;
+    let entry = profiles
+        .iter_mut()
+        .find(|item| item.get("name").and_then(Value::as_str) == Some(profile))
+        .ok_or_else(|| UiError::Invalid(format!("unknown profile: {profile}")))?;
+
+    let object = entry
+        .as_object_mut()
+        .ok_or_else(|| UiError::Invalid("profile is not an object".to_string()))?;
+    if !object.contains_key("enabled") {
+        object.insert("enabled".to_string(), json!([]));
+    }
+    let list = object
+        .get_mut("enabled")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("profile enabled is not an array".to_string()))?;
+    list.retain(|value| value.as_str() != Some(mod_id));
+    if enabled {
+        list.push(json!(mod_id));
+    }
+    let now = enabled;
+
+    save_profiles(manager, &document)?;
+    Ok(now)
+}
+
+/// Create an empty profile. Names are display keys, so only the obvious
+/// nonsense is refused.
+pub fn create_profile(manager: &Path, name: &str) -> Result<String, UiError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(UiError::Invalid("a profile needs a name".to_string()));
+    }
+    if name.chars().count() > 60 {
+        return Err(UiError::Invalid("profile name is too long".to_string()));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(UiError::Invalid("profile name contains control characters".to_string()));
+    }
+
+    let mut document = profiles_document(manager)?;
+    let profiles = document
+        .get_mut("profiles")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("profiles.json has no profiles array".to_string()))?;
+    if profiles
+        .iter()
+        .any(|item| item.get("name").and_then(Value::as_str) == Some(name))
+    {
+        return Err(UiError::Invalid(format!("a profile named {name} already exists")));
+    }
+    profiles.push(json!({"name": name, "enabled": [], "region": "global"}));
+    save_profiles(manager, &document)?;
+    Ok(name.to_string())
+}
+
+/// Import a folder or an archive and prepare it, so the result is a mod that can
+/// actually be installed instead of an entry that says "needs prepare".
+pub fn import_path(manager: &Path, source: &Path) -> Result<InstallReport, UiError> {
+    let imported = if source.is_dir() {
+        crate::import::import_folder(manager, source, None)?
+    } else {
+        crate::import::import_archive(manager, source, None)?
+    };
+    let metadata = open_metadata(manager, None)?;
+    let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
+    let profile = ensure_default_profile(manager)?;
+    let _ = set_enabled(manager, &profile, &imported.id, true);
+
+    Ok(InstallReport {
+        id: imported.id,
+        name: imported.name,
+        version: imported.version,
+        targets: prepared.targets.len(),
+        unmapped: prepared.unmapped.len(),
     })
 }
 
@@ -297,6 +528,11 @@ pub fn install(
     let metadata = open_metadata(manager, key)?;
     let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
 
+    // A mod the user just installed is expected to be on. Leaving it off would
+    // make the install look like it did nothing.
+    let profile = ensure_default_profile(manager)?;
+    let _ = set_enabled(manager, &profile, &imported.id, true);
+
     Ok(InstallReport {
         id: imported.id,
         name: imported.name,
@@ -321,6 +557,10 @@ pub fn apply(
 /// Remove a mod from the registry. The files stay in the library, like the
 /// reference build: "remove" is a catalogue operation, not a deletion.
 pub fn remove(manager: &Path, mod_id: &str) -> Result<(), UiError> {
+    edit_registry(manager, mod_id, true)
+}
+
+fn edit_registry(manager: &Path, mod_id: &str, strict: bool) -> Result<(), UiError> {
     let path = manager.join("mods.json");
     let mut document: Value = serde_json::from_str(&read_text(&path)?)?;
     let mods = document
@@ -330,10 +570,118 @@ pub fn remove(manager: &Path, mod_id: &str) -> Result<(), UiError> {
     let before = mods.len();
     mods.retain(|item| item.get("id").and_then(Value::as_str) != Some(mod_id));
     if mods.len() == before {
-        return Err(UiError::Invalid(format!("unknown mod: {mod_id}")));
+        if strict {
+            return Err(UiError::Invalid(format!("unknown mod: {mod_id}")));
+        }
+        return Ok(());
     }
     atomic_write(&path, &serde_json::to_vec_pretty(&document)?)?;
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct UsageEntry {
+    pub id: String,
+    pub sources_bytes: u64,
+    pub prepared_bytes: u64,
+    pub registered: bool,
+}
+
+/// What each mod costs on disk, and whether the registry still knows it.
+pub fn usage(manager: &Path) -> Result<Vec<UsageEntry>, UiError> {
+    let registered: Vec<String> = claims::load_records(manager)
+        .map(|records| records.into_iter().map(|record| record.id).collect())
+        .unwrap_or_default();
+
+    let mut ids: Vec<String> = Vec::new();
+    for kind in ["sources", "prepared"] {
+        if let Ok(entries) = fs::read_dir(manager.join(kind)) {
+            for entry in entries.filter_map(|entry| entry.ok()) {
+                if entry.path().is_dir() {
+                    let id = entry.file_name().to_string_lossy().into_owned();
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+        }
+    }
+    ids.sort();
+
+    Ok(ids
+        .into_iter()
+        .map(|id| UsageEntry {
+            sources_bytes: directory_size(&manager.join("sources").join(&id)),
+            prepared_bytes: directory_size(&manager.join("prepared").join(&id)),
+            registered: registered.iter().any(|known| known == &id),
+            id,
+        })
+        .collect())
+}
+
+/// Delete a mod's files and its registry entry. This is the action "Remove" in
+/// most managers means; it is separate from the catalogue removal on purpose.
+pub fn delete(manager: &Path, mod_id: &str) -> Result<u64, UiError> {
+    let normalized = crate::safety::normalize_relative_path(mod_id)
+        .map_err(|error| UiError::Invalid(error.to_string()))?;
+    if normalized.contains('/') {
+        return Err(UiError::Invalid("mod id must be a single path component".to_string()));
+    }
+    let sources = manager.join("sources").join(&normalized);
+    let prepared = manager.join("prepared").join(&normalized);
+    let freed = directory_size(&sources) + directory_size(&prepared);
+    let _ = fs::remove_dir_all(&sources);
+    let _ = fs::remove_dir_all(&prepared);
+    edit_registry(manager, &normalized, false)?;
+    forget_from_profiles(manager, &normalized);
+    Ok(freed)
+}
+
+/// A deleted mod must not stay enabled in a profile, or the next plan reports a
+/// blocker for something the user already removed.
+fn forget_from_profiles(manager: &Path, mod_id: &str) {
+    let Ok(mut document) = profiles_document(manager) else { return };
+    let Some(profiles) = document.get_mut("profiles").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for profile in profiles.iter_mut() {
+        let Some(list) = profile.get_mut("enabled").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        list.retain(|value| value.as_str() != Some(mod_id));
+    }
+    let _ = save_profiles(manager, &document);
+}
+
+/// Delete directories the registry no longer references.
+pub fn clean_orphans(manager: &Path) -> Result<(usize, u64), UiError> {
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for entry in usage(manager)? {
+        if entry.registered {
+            continue;
+        }
+        freed += delete(manager, &entry.id)?;
+        removed += 1;
+    }
+    Ok((removed, freed))
+}
+
+fn directory_size(path: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&directory) else { continue };
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let Ok(metadata) = entry.metadata() else { continue };
+            if metadata.is_dir() {
+                pending.push(entry.path());
+            } else {
+                total = total.saturating_add(metadata.len());
+            }
+        }
+    }
+    total
 }
 
 /// Settings the interface owns: paths and, crucially, the metadata key.
@@ -402,15 +750,76 @@ mod tests {
                 {"id": "b", "name": "Unprepared", "version": "2", "prepared_path": "", "files": {}}
             ]
         });
-        let profiles = json!({"version": 2, "profiles": [{"name": "Default"}, {"name": "Vanilla"}]});
+        let profiles = json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a"]}, {"name": "Vanilla"}]});
         fs::write(layout.root.join("mods.json"), mods.to_string()).expect("mods");
         fs::write(layout.root.join("profiles.json"), profiles.to_string()).expect("profiles");
 
-        let summary = library_summary(&layout.root).expect("summary");
+        let summary = library_summary(&layout.root, None).expect("summary");
         assert_eq!(summary.profiles, vec!["Default", "Vanilla"]);
+        assert_eq!(summary.profile, "Default");
         assert_eq!(summary.mods.len(), 2);
         assert_eq!(summary.mods[0].state, "ready");
         assert_eq!(summary.mods[1].state, "needs prepare");
+        assert!(summary.mods[0].enabled, "Default enables a");
+        assert!(!summary.mods[1].enabled, "Default does not enable b");
+
+        // A different profile has its own selection.
+        let vanilla = library_summary(&layout.root, Some("Vanilla")).expect("summary");
+        assert!(vanilla.mods.iter().all(|row| !row.enabled));
+    }
+
+    #[test]
+    fn toggles_a_mod_in_a_profile_and_creates_profiles() {
+        let layout = Layout::new("toggle");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "a", "name": "A", "version": "1"}]}).to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": []}]}).to_string(),
+        )
+        .expect("profiles");
+
+        assert!(set_enabled(&layout.root, "Default", "a", true).expect("enable"));
+        let summary = library_summary(&layout.root, Some("Default")).expect("summary");
+        assert!(summary.mods[0].enabled);
+
+        assert!(!set_enabled(&layout.root, "Default", "a", false).expect("disable"));
+        let summary = library_summary(&layout.root, Some("Default")).expect("summary");
+        assert!(!summary.mods[0].enabled);
+
+        assert!(matches!(set_enabled(&layout.root, "Nope", "a", true), Err(_)));
+        assert!(matches!(set_enabled(&layout.root, "Default", "ghost", true), Err(_)));
+
+        assert_eq!(create_profile(&layout.root, " Speed ").expect("create"), "Speed");
+        assert!(matches!(create_profile(&layout.root, "Speed"), Err(_)));
+        assert!(matches!(create_profile(&layout.root, "   "), Err(_)));
+        let summary = library_summary(&layout.root, None).expect("summary");
+        assert_eq!(summary.profiles, vec!["Default", "Speed"]);
+    }
+
+    #[test]
+    fn deleting_a_mod_also_disables_it() {
+        let layout = Layout::new("delete-disables");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "a", "name": "A", "version": "1"}]}).to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a", "b"]}]}).to_string(),
+        )
+        .expect("profiles");
+
+        delete(&layout.root, "a").expect("delete");
+
+        let document: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("profiles.json")).expect("read"))
+                .expect("json");
+        assert_eq!(document["profiles"][0]["enabled"], json!(["b"]));
     }
 
     #[test]
@@ -451,6 +860,52 @@ mod tests {
         assert_eq!(registry["mods"].as_array().map(Vec::len), Some(0));
         assert!(source.join("payload.bin").is_file(), "files must be kept");
         assert!(matches!(remove(&layout.root, "a"), Err(UiError::Invalid(_))));
+    }
+
+    #[test]
+    fn deletes_files_and_reports_the_freed_bytes() {
+        let layout = Layout::new("delete");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "a", "name": "A", "version": "1"}]}).to_string(),
+        )
+        .expect("mods");
+        let sources = layout.root.join("sources").join("a").join("1");
+        let prepared = layout.root.join("prepared").join("a").join("1");
+        fs::create_dir_all(&sources).expect("sources");
+        fs::create_dir_all(&prepared).expect("prepared");
+        fs::write(sources.join("payload.bin"), vec![7u8; 1024]).expect("payload");
+        fs::write(prepared.join("target.bin"), vec![9u8; 2048]).expect("target");
+
+        let freed = delete(&layout.root, "a").expect("delete");
+        assert_eq!(freed, 3072);
+        assert!(!layout.root.join("sources").join("a").exists());
+        assert!(!layout.root.join("prepared").join("a").exists());
+        let registry: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("mods.json")).expect("read"))
+                .expect("json");
+        assert_eq!(registry["mods"].as_array().map(Vec::len), Some(0));
+    }
+
+    #[test]
+    fn cleans_orphans_and_keeps_registered_mods() {
+        let layout = Layout::new("clean");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "known", "name": "K", "version": "1"}]}).to_string(),
+        )
+        .expect("mods");
+        for id in ["known", "orphan"] {
+            let dir = layout.root.join("sources").join(id).join("1");
+            fs::create_dir_all(&dir).expect("dir");
+            fs::write(dir.join("payload.bin"), vec![1u8; 512]).expect("payload");
+        }
+
+        let (removed, freed) = clean_orphans(&layout.root).expect("clean");
+        assert_eq!(removed, 1);
+        assert_eq!(freed, 512);
+        assert!(layout.root.join("sources").join("known").exists());
+        assert!(!layout.root.join("sources").join("orphan").exists());
     }
 
     #[test]

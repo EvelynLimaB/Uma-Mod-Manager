@@ -35,9 +35,8 @@ fn main() -> ExitCode {
     while index < arguments.len() {
         let argument = arguments[index].clone();
         match argument.as_str() {
-            "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install" => {
-                command = argument
-            }
+            "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
+            | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" => command = argument,
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -82,6 +81,98 @@ fn main() -> ExitCode {
     });
 
     match command.as_str() {
+        "detect" => match umml_core::ui_api::detect(&manager) {
+            Ok(report) => {
+                if json {
+                    println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else if report.found {
+                    println!("found {} ({})", report.game, report.source);
+                    println!("  dat  {}", report.dat_path);
+                    println!("  meta {}", report.meta_path);
+                } else {
+                    println!("not found: {}", report.source);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "enable" | "disable" => {
+            let Some(mod_id) = positional.first().cloned() else {
+                eprintln!("{} needs a mod id", command);
+                return ExitCode::from(2);
+            };
+            let profile = if profile.trim().is_empty() {
+                "Default".to_string()
+            } else {
+                profile.clone()
+            };
+            let wanted = command == "enable";
+            match umml_core::ui_api::set_enabled(&manager, &profile, &mod_id, wanted) {
+                Ok(value) => {
+                    println!(
+                        "{mod_id} is now {} in {profile}",
+                        if value { "enabled" } else { "disabled" }
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "usage" => match umml_core::ui_api::usage(&manager) {
+            Ok(entries) => {
+                if json {
+                    println!("{}", serde_json::to_string(&entries).unwrap_or_default());
+                } else {
+                    for entry in &entries {
+                        println!(
+                            "{:<28} {:>9} MB sources  {:>9} MB prepared  {}{}",
+                            entry.id,
+                            entry.sources_bytes / (1024 * 1024),
+                            entry.prepared_bytes / (1024 * 1024),
+                            if entry.registered { "" } else { "orphan (no registry entry)" },
+                            if entry.registered { "" } else { "" }
+                        );
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "delete" => {
+            let Some(mod_id) = positional.first().cloned() else {
+                eprintln!("delete needs a mod id");
+                return ExitCode::from(2);
+            };
+            match umml_core::ui_api::delete(&manager, &mod_id) {
+                Ok(freed) => {
+                    println!("deleted {mod_id} — {} MB freed", freed / (1024 * 1024));
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "clean" => match umml_core::ui_api::clean_orphans(&manager) {
+            Ok((removed, freed)) => {
+                println!("removed {removed} orphan(s) — {} MB freed", freed / (1024 * 1024));
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
         "install" => {
             let Some(mod_id) = positional.first().and_then(|value| value.parse::<i64>().ok()) else {
                 eprintln!("install needs a submission id");
@@ -368,7 +459,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "" => {
-            eprintln!("a command is required: import, prepare, plan, apply");
+            eprintln!(
+                "a command is required: import, prepare, plan, apply, discover, install, usage, delete, clean, selftest"
+            );
             ExitCode::from(2)
         }
         other => {

@@ -12,6 +12,7 @@ pub mod claims;
 pub mod deploy;
 pub mod diagnose;
 pub mod import;
+pub mod install_detect;
 pub mod journal;
 pub mod library;
 pub mod meta;

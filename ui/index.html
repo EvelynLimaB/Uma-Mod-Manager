@@ -17,49 +17,78 @@
     </nav>
     <div class="status">
       <span class="pill" id="profile-pill">Profile: Default</span>
-      <span class="pill" id="game-pill">Game closed</span>
+      <span class="pill" id="game-pill">checking game…</span>
     </div>
   </header>
 
   <main>
     <section id="view-library" class="view active">
+      <div class="banner" id="setup-banner" hidden>
+        <div>
+          <strong>Game not found.</strong>
+          <span id="setup-text">Point the manager at the game folder or let it search.</span>
+        </div>
+        <div class="banner-actions">
+          <button class="button primary" id="setup-detect">Find game</button>
+        </div>
+      </div>
+
       <div class="row">
         <label class="field">
           <span>Profile</span>
-          <select id="profile-select">
-            <option>Default</option>
-            <option>Vanilla</option>
-          </select>
+          <select id="profile-select"><option>Default</option></select>
         </label>
-        <button class="button">New profile</button>
-        <input class="search" placeholder="Search the library">
-        <button class="button">Import folder</button>
-        <button class="button">Import archive</button>
+        <button class="button" id="profile-new">New profile</button>
+        <input class="search" id="library-search" placeholder="Search the library">
+        <button class="button" id="import-folder">Import folder</button>
+        <button class="button" id="import-archive">Import archive</button>
+      </div>
+
+      <div class="row" id="profile-new-row" hidden>
+        <label class="field">
+          <span>New profile</span>
+          <input id="profile-name" placeholder="Name, e.g. Vanilla or Ranked">
+        </label>
+        <button class="button primary" id="profile-create">Create</button>
+        <button class="button" id="profile-cancel">Cancel</button>
       </div>
 
       <div class="split">
-        <table class="mods">
-          <thead>
-            <tr><th>Mod</th><th>Order</th><th>Version</th><th>Source</th><th>State</th></tr>
-          </thead>
-          <tbody id="mod-rows"></tbody>
-        </table>
+        <div>
+          <table class="mods">
+            <thead>
+              <tr>
+                <th class="check"><input type="checkbox" id="toggle-all" title="Enable or disable every mod in this profile"></th>
+                <th>Mod</th><th>Version</th><th>Source</th><th class="numeric">Size</th><th>State</th>
+              </tr>
+            </thead>
+            <tbody id="mod-rows"></tbody>
+          </table>
+          <p class="empty" id="library-empty" hidden>
+            No mods yet. Use <strong>Discover</strong> to install one, or
+            <strong>Import folder / Import archive</strong> for a file you already have.
+          </p>
+        </div>
 
         <aside class="details">
           <h2 id="detail-title">Select a mod</h2>
           <p class="meta" id="detail-meta"></p>
           <p class="note" id="detail-note"></p>
           <div class="actions">
-            <button class="button">Inspect &amp; edit</button>
             <button class="button danger" id="remove">Remove</button>
           </div>
         </aside>
       </div>
 
       <footer class="footer">
-        <button class="button" id="plan-button">Preview profile plan</button>
-        <span id="result" class="note"></span>
-        <button class="button primary" id="apply">Apply profile</button>
+        <div class="footer-left">
+          <button class="button" id="plan-button">Preview profile plan</button>
+          <span id="result" class="note"></span>
+        </div>
+        <div class="footer-right">
+          <span class="note" id="storage"></span>
+          <button class="button primary" id="apply">Apply profile</button>
+        </div>
       </footer>
     </section>
 
@@ -69,14 +98,18 @@
         <button class="button" id="discover-search">Search</button>
         <button class="button" id="discover-refresh">Refresh</button>
       </div>
-      <p class="note">Catalogue comes from the provider API. The window never renders
-      the website: no remote script, no third-party HTML.</p>
+      <p class="note">Entries come from the provider API. The window never renders the
+      website: no remote script, no third-party HTML.</p>
       <div id="discover-list" class="cards"></div>
     </section>
 
     <section id="view-conflicts" class="view">
       <h2>Conflicts</h2>
-      <p class="note" id="conflict-note">No blocking conflicts for this profile.</p>
+      <p class="note" id="conflict-note">Preview a profile to see what it installs and what blocks it.</p>
+      <table class="mods">
+        <thead><tr><th>Target</th><th>Mod</th><th>Version</th></tr></thead>
+        <tbody id="conflict-rows"></tbody>
+      </table>
     </section>
 
     <section id="view-settings" class="view">
@@ -90,16 +123,44 @@
             <option value="high-contrast">High contrast</option>
           </select>
         </label>
-        <label class="field">
+        <div class="field">
+          <span>Game</span>
+          <div class="inline">
+            <button class="button" id="detect">Find game</button>
+            <span class="note" id="detect-result"></span>
+          </div>
+        </div>
+        <label class="field wide">
           <span>Game data directory</span>
-          <input id="dat-path" value="D:\SteamLibrary\...\Persistent\dat">
+          <input id="dat-path" placeholder="…\UmamusumePrettyDerby_Data\Persistent\dat">
+          <small>The asset archive. Detection fills this in; a manual value is never
+          overwritten by a guess.</small>
+        </label>
+        <label class="field wide">
+          <span>Metadata database</span>
+          <input id="meta-path" placeholder="…\Persistent\meta">
+          <small>Used to map a mod's bundle to a game target. Encrypted or already
+          decrypted, both work.</small>
         </label>
         <label class="field wide">
           <span>Metadata key</span>
-          <input id="meta-key" placeholder="66 hex characters">
-          <small>The game rotates this key with maintenance. It lives here, not in
-          the application, so a patch needs a key update, not a new build.</small>
+          <input id="meta-key" placeholder="blank: use the built-in or published key">
+          <small>The game rotates this key with maintenance. Leave it blank and the
+          manager tries the configured, built-in and published keys until one opens
+          the database.</small>
         </label>
+        <label class="field wide">
+          <span>Manager folder</span>
+          <input id="manager-path" readonly>
+          <small>Library, profiles and backups. Nothing here is written by the game.</small>
+        </label>
+        <div class="field wide">
+          <span>Disk use</span>
+          <div class="inline">
+            <span class="note" id="storage-detail"></span>
+            <button class="button" id="clean">Clean orphaned files</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>

@@ -50,7 +50,38 @@ pub fn handle(manager: &Path, body: &str) -> String {
     let args = request.get("args").cloned().unwrap_or(json!({}));
 
     match command {
-        "library_summary" => reply(id, ui_api::library_summary(manager)),
+        "library_summary" => reply(
+            id,
+            ui_api::library_summary(manager, Some(text_arg(&args, "profile"))),
+        ),
+        "detect" => reply(id, ui_api::detect(manager)),
+        "enable" => {
+            let enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            match ui_api::set_enabled(manager, text_arg(&args, "profile"), text_arg(&args, "id"), enabled) {
+                Ok(value) => json!({"id": id, "ok": true, "data": {"enabled": value}}).to_string(),
+                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+            }
+        }
+        "profile_create" => match ui_api::create_profile(manager, text_arg(&args, "name")) {
+            Ok(name) => json!({"id": id, "ok": true, "data": {"name": name}}).to_string(),
+            Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+        },
+        "pick_folder" => json!({"id": id, "ok": true, "data": {"path": ui_api::pick_folder()}}).to_string(),
+        "pick_archive" => json!({"id": id, "ok": true, "data": {"path": ui_api::pick_archive()}}).to_string(),
+        "import" => {
+            let path = text_arg(&args, "path");
+            if path.is_empty() {
+                return json!({"id": id, "ok": false, "error": "import needs a path"}).to_string();
+            }
+            reply(id, ui_api::import_path(manager, Path::new(path)))
+        }
+        "files" => {
+            let mod_id = args.get("id").and_then(Value::as_i64).unwrap_or(0);
+            match crate::provider::files(mod_id) {
+                Ok(files) => json!({"id": id, "ok": true, "data": files}).to_string(),
+                Err(error) => json!({"id": id, "ok": false, "error": error}).to_string(),
+            }
+        }
         "plan" => reply(
             id,
             ui_api::plan(manager, text_arg(&args, "profile"), text_arg(&args, "region")),
@@ -78,6 +109,18 @@ pub fn handle(manager: &Path, body: &str) -> String {
                 Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
             }
         }
+        "usage" => reply(id, ui_api::usage(manager)),
+        "delete" => {
+            let mod_id = text_arg(&args, "id");
+            match ui_api::delete(manager, mod_id) {
+                Ok(freed) => json!({"id": id, "ok": true, "data": {"id": mod_id, "freed_bytes": freed}}).to_string(),
+                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+            }
+        }
+        "clean" => match ui_api::clean_orphans(manager) {
+            Ok((removed, freed)) => json!({"id": id, "ok": true, "data": {"removed": removed, "freed_bytes": freed}}).to_string(),
+            Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+        },
         "apply" => {
             let dat = text_arg(&args, "dat");
             if dat.is_empty() {

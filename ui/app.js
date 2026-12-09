@@ -1,26 +1,26 @@
 // UI wiring. In the native window these calls reach the Rust core; in a plain
-// browser there is no bridge, so the mock data below is used for the prototype.
+// browser there is no bridge, so `?mock=1` substitutes one for automated checks.
+//
+// Every string that comes from the catalogue or the library is escaped before it
+// touches innerHTML: a mod name is data, never markup.
 
 const fallbackMods = [
-  { id: "gamebanana-638345", name: "dad rudolf glasses on", order: 1, version: "1576962", source: "gamebanana", state: "ready" },
-  { id: "local-01", name: "Alternative home background", order: 2, version: "1.0.0", source: "local", state: "needs prepare" },
+  { id: "gamebanana-638345", name: "dad rudolf glasses on", version: "1576962", source: "gamebanana", state: "ready", enabled: true, bytes: 20971520 },
+  { id: "local-01", name: "Alternative home background", version: "1.0.0", source: "local", state: "needs prepare", enabled: false, bytes: 1048576 },
 ];
 
-const details = {
-  "gamebanana-638345": {
-    title: "dad rudolf glasses on",
-    meta: "gamebanana · 1576962 · umml-assets · global",
-    note: "4 source bundles → 4 game targets. Prepared against the current metadata. No option groups, so the default selection applies.",
-  },
-  "local-01": {
-    title: "Alternative home background",
-    meta: "local · 1.0.0 · umml-assets · global",
-    note: "Imported but not prepared yet.",
-  },
+let state = {
+  mods: fallbackMods,
+  profiles: ["Default"],
+  profile: "Default",
+  totalBytes: 0,
+  gameFound: false,
+  manager: "",
+  dat: "",
+  search: "",
+  selectedId: null,
 };
 
-let mods = fallbackMods;
-let selectedId = null;
 const pending = new Map();
 let nextId = 1;
 
@@ -28,21 +28,18 @@ function bridged() {
   return Boolean(window.ipc && window.ipc.postMessage);
 }
 
-function setBridgePill(state) {
-  const pill = document.getElementById("game-pill");
-  if (pill) pill.textContent = state;
-}
-
-// Catalogue and library strings are data, not markup. Escaping them is the
-// difference between showing a mod name and letting it run code in this window.
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[character]));
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(0)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
 function call(cmd, args = {}) {
@@ -62,76 +59,373 @@ window.__ummlReply = (payload) => {
   }
 };
 
+// ---------------------------------------------------------------------------
 // A stand-in bridge for automated checks: `index.html?mock=1` exercises the page
-// logic (buttons, rendering, error paths) without the native window. It is gated
-// by the query parameter and never active in the app.
+// logic (checks, buttons, error paths) without the native window. Gated by the
+// query parameter; never active in the app.
+// ---------------------------------------------------------------------------
 if (new URLSearchParams(location.search).has("mock")) {
   const entries = [
     { id: 638345, name: "dad rudolf glasses on", author: "tatara_hisoka", downloads: 0, category: "Skins" },
     { id: 697659, name: "Sukumizu Bikini Bottom Style", author: "Shibiko", downloads: 0, category: "Skins" },
   ];
+  const mockFiles = {
+    638345: [{ id: 1576962, name: "dad_rudolf.zip", size: 10485760, url: "" }],
+    697659: [
+      { id: 900001, name: "sukumizu.zip", size: 5242880, url: "" },
+      { id: 900002, name: "sukumizu_alt.zip", size: 6291456, url: "" },
+    ],
+  };
   window.ipc = {
     postMessage(raw) {
       const request = JSON.parse(raw);
       let data = {};
+      let ok = true;
       if (request.cmd === "library_summary") {
-        data = { profiles: ["Default", "Vanilla"], mods: fallbackMods };
+        data = {
+          profiles: state.profiles, profile: state.profile, mods: state.mods,
+          total_bytes: state.mods.reduce((sum, mod) => sum + (mod.bytes || 0), 0),
+          game_found: state.gameFound, manager: "C:/mock/UMML Manager",
+        };
+      } else if (request.cmd === "settings_get") {
+        data = { dat_path: state.dat, meta_path: "", theme: "dark", manager: "C:/mock/UMML Manager" };
+      } else if (request.cmd === "detect") {
+        state.gameFound = true;
+        state.dat = "D:/SteamLibrary/.../Persistent/dat";
+        data = { found: true, game: "D:/SteamLibrary/.../UmamusumePrettyDerby", dat_path: state.dat, meta_path: "D:/.../meta", source: "Steam library D:\\SteamLibrary" };
+      } else if (request.cmd === "enable") {
+        const row = state.mods.find((mod) => mod.id === request.args.id);
+        if (row) row.enabled = request.args.enabled;
+        data = { enabled: request.args.enabled };
+      } else if (request.cmd === "delete") {
+        state.mods = state.mods.filter((mod) => mod.id !== request.args.id);
+        data = { id: request.args.id, freed_bytes: 20971520 };
+      } else if (request.cmd === "import") {
+        state.mods.push({ id: "imported", name: "Imported mod", version: "1.0", source: "local", state: "ready", enabled: true, bytes: 4194304 });
+        data = { id: "imported", name: "Imported mod", version: "1.0", targets: 3, unmapped: 0 };
+      } else if (request.cmd === "files") {
+        data = mockFiles[request.args.id] || [];
       } else if (request.cmd === "discover") {
         data = entries;
       } else if (request.cmd === "install") {
+        state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280 });
         data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
       } else if (request.cmd === "plan") {
-        data = { profile: "Default", claims: [{ target: "3G/x", mod_id: "dad-rudolf", version: "0" }], blockers: [] };
-      } else if (request.cmd === "settings_get") {
-        data = { dat_path: "D:/SteamLibrary/.../dat" };
+        data = {
+          profile: request.args.profile,
+          claims: [
+            { target: "3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI", mod_id: "gamebanana-638345", version: "1576962" },
+            { target: "75/75TZACJMJAYA7LJYIVIQVALEDQKQQBHM", mod_id: "gamebanana-638345", version: "1576962" },
+          ],
+          blockers: [],
+        };
+      } else if (request.cmd === "apply") {
+        data = { installed: 4, restored: 0, unchanged: 0 };
+      } else if (request.cmd === "usage") {
+        data = [{ id: "orphan", sources_bytes: 1024, prepared_bytes: 2048, registered: false }];
+      } else if (request.cmd === "clean") {
+        data = { removed: 1, freed_bytes: 3072 };
+      } else if (request.cmd === "profile_create") {
+        state.profiles.push(request.args.name);
+        data = { name: request.args.name };
+      } else if (request.cmd === "pick_folder") {
+        data = { path: "C:/mock/mod-folder" };
+      } else if (request.cmd === "pick_archive") {
+        data = { path: "C:/mock/mod.zip" };
+      } else if (request.cmd === "settings_set") {
+        data = request.args;
+      } else {
+        ok = false;
+        data = { error: `mock has no ${request.cmd}` };
       }
-      setTimeout(() => window.__ummlReply({ id: request.id, ok: true, data }), 50);
+      setTimeout(() => window.__ummlReply({ id: request.id, ok, data, error: ok ? undefined : data.error }), 30);
     },
   };
 }
 
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
 const rows = document.getElementById("mod-rows");
+const profileSelect = document.getElementById("profile-select");
 const profilePill = document.getElementById("profile-pill");
+const empty = document.getElementById("library-empty");
+
+function visibleMods() {
+  const needle = state.search.trim().toLowerCase();
+  if (!needle) return state.mods;
+  return state.mods.filter((mod) =>
+    `${mod.name} ${mod.id} ${mod.source}`.toLowerCase().includes(needle));
+}
 
 function renderMods() {
   rows.innerHTML = "";
-  mods.forEach((mod, index) => {
+  const mods = visibleMods();
+  empty.hidden = state.mods.length > 0;
+  if (!mods.length && state.mods.length) {
+    const row = document.createElement("tr");
+    row.innerHTML = `<td colspan="6" class="note">No mod matches “${escapeHtml(state.search)}”.</td>`;
+    rows.appendChild(row);
+  }
+  for (const mod of mods) {
     const row = document.createElement("tr");
     row.dataset.id = mod.id;
+    row.classList.toggle("selected", mod.id === state.selectedId);
+    row.classList.toggle("disabled", !mod.enabled);
     row.innerHTML = `
+      <td class="check"><input type="checkbox" ${mod.enabled ? "checked" : ""} aria-label="Enable ${escapeHtml(mod.name)}"></td>
       <td>${escapeHtml(mod.name)}</td>
-      <td>${index + 1}</td>
       <td>${escapeHtml(mod.version)}</td>
       <td>${escapeHtml(mod.source)}</td>
-      <td class="state">${escapeHtml(mod.state)}</td>`;
+      <td class="numeric">${formatBytes(mod.bytes)}</td>
+      <td class="state ${mod.state === "ready" ? "" : "warn"}">${escapeHtml(mod.state)}</td>`;
+    row.querySelector("input").addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleMod(mod.id, event.target.checked);
+    });
     row.addEventListener("click", () => select(mod.id));
     rows.appendChild(row);
-  });
+  }
+  const toggleAll = document.getElementById("toggle-all");
+  toggleAll.checked = state.mods.length > 0 && state.mods.every((mod) => mod.enabled);
+  toggleAll.indeterminate = !toggleAll.checked && state.mods.some((mod) => mod.enabled);
+
+  const enabled = state.mods.filter((mod) => mod.enabled).length;
+  document.getElementById("storage").textContent =
+    `${enabled}/${state.mods.length} enabled · ${formatBytes(state.totalBytes)}`;
+  document.getElementById("storage-detail").textContent =
+    `${state.mods.length} mod(s), ${formatBytes(state.totalBytes)} on disk`;
 }
 
 function select(id) {
-  selectedId = id;
+  state.selectedId = id;
+  const mod = state.mods.find((item) => item.id === id);
   for (const row of rows.querySelectorAll("tr")) {
     row.classList.toggle("selected", row.dataset.id === id);
   }
-  const detail = details[id];
-  document.getElementById("detail-title").textContent = detail ? detail.title : id;
-  document.getElementById("detail-meta").textContent = detail ? detail.meta : "";
-  document.getElementById("detail-note").textContent = detail ? detail.note : "";
+  document.getElementById("detail-title").textContent = mod ? mod.name : id;
+  document.getElementById("detail-meta").textContent = mod
+    ? `${mod.source} · ${mod.id} · v${mod.version} · ${formatBytes(mod.bytes)}`
+    : "";
+  document.getElementById("detail-note").textContent = mod
+    ? (mod.enabled
+        ? "Enabled in this profile: its targets are part of the next apply."
+        : "Disabled in this profile: its targets are left alone by the next apply.")
+    : "";
+  resetRemove();
 }
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
-    document.querySelectorAll(".view").forEach((view) => view.classList.remove("active"));
-    tab.classList.add("active");
-    document.getElementById(`view-${tab.dataset.view}`).classList.add("active");
-    if (tab.dataset.view === "discover") loadDiscover();
-  });
+function resultText(message) {
+  document.getElementById("result").textContent = message;
+}
+
+async function toggleMod(id, enabled) {
+  const response = await call("enable", { profile: state.profile, id, enabled });
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    await load();
+    return;
+  }
+  const mod = state.mods.find((item) => item.id === id);
+  if (mod) mod.enabled = enabled;
+  renderMods();
+  if (state.selectedId === id) select(id);
+}
+
+document.getElementById("toggle-all").addEventListener("change", async (event) => {
+  const wanted = event.target.checked;
+  for (const mod of state.mods) {
+    if (mod.enabled !== wanted) {
+      mod.enabled = wanted;
+      await call("enable", { profile: state.profile, id: mod.id, enabled: wanted });
+    }
+  }
+  renderMods();
 });
 
-let discoverLoaded = false;
+document.getElementById("library-search").addEventListener("input", (event) => {
+  state.search = event.target.value;
+  renderMods();
+});
 
+profileSelect.addEventListener("change", async (event) => {
+  state.profile = event.target.value;
+  profilePill.textContent = `Profile: ${state.profile}`;
+  state.selectedId = null;
+  await load();
+});
+
+document.getElementById("profile-new").addEventListener("click", () => {
+  const row = document.getElementById("profile-new-row");
+  row.hidden = false;
+  document.getElementById("profile-name").focus();
+});
+
+document.getElementById("profile-cancel").addEventListener("click", () => {
+  document.getElementById("profile-new-row").hidden = true;
+  document.getElementById("profile-name").value = "";
+});
+
+document.getElementById("profile-create").addEventListener("click", async () => {
+  const name = document.getElementById("profile-name").value.trim();
+  if (!name) {
+    resultText("a profile needs a name");
+    return;
+  }
+  const response = await call("profile_create", { name });
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  document.getElementById("profile-new-row").hidden = true;
+  document.getElementById("profile-name").value = "";
+  state.profile = name;
+  await load();
+  resultText(`profile ${name} created`);
+});
+
+// Remove is destructive, so it takes two clicks. A modal is one more thing that
+// can fail to load; a second click is honest and reversible until then.
+let removeArmed = false;
+let removeTimer = null;
+
+function resetRemove() {
+  removeArmed = false;
+  document.getElementById("remove").textContent = "Remove";
+  document.getElementById("remove").classList.add("danger");
+  if (removeTimer) clearTimeout(removeTimer);
+}
+
+document.getElementById("remove").addEventListener("click", async () => {
+  if (!state.selectedId) {
+    resultText("select a mod first");
+    return;
+  }
+  if (!removeArmed) {
+    removeArmed = true;
+    const button = document.getElementById("remove");
+    button.textContent = "Confirm: delete files";
+    button.classList.remove("danger");
+    removeTimer = setTimeout(resetRemove, 4000);
+    return;
+  }
+  const id = state.selectedId;
+  resetRemove();
+  const response = await call("delete", { id });
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  resultText(`${id} deleted — ${formatBytes(response.data.freed_bytes)} freed`);
+  state.selectedId = null;
+  await load();
+});
+
+async function doImport(which) {
+  const picked = await call(which);
+  if (!picked || !picked.ok || !picked.data.path) return;
+  const button = document.getElementById(which === "pick_folder" ? "import-folder" : "import-archive");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "importing…";
+  const response = await call("import", { path: picked.data.path });
+  button.disabled = false;
+  button.textContent = label;
+  if (!response || !response.ok) {
+    resultText(`import failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  resultText(`${data.id} imported — ${data.targets} target(s), ${data.unmapped} unmapped`);
+  await load();
+}
+
+document.getElementById("import-folder").addEventListener("click", () => doImport("pick_folder"));
+document.getElementById("import-archive").addEventListener("click", () => doImport("pick_archive"));
+
+// ---------------------------------------------------------------------------
+// Plan and apply
+// ---------------------------------------------------------------------------
+function renderPlan(data) {
+  const blockers = data.blockers || [];
+  const claims = data.claims || [];
+  resultText(`${claims.length} claim(s), ${blockers.length} blocker(s)`);
+
+  document.getElementById("conflict-note").textContent = blockers.length
+    ? blockers.join(" · ")
+    : `${claims.length} target(s) will be installed by ${data.profile}.`;
+
+  const table = document.getElementById("conflict-rows");
+  table.innerHTML = "";
+  for (const claim of claims) {
+    const row = document.createElement("tr");
+    row.innerHTML = `<td>${escapeHtml(claim.target)}</td><td>${escapeHtml(claim.mod_id)}</td><td>${escapeHtml(claim.version)}</td>`;
+    table.appendChild(row);
+  }
+  if (!claims.length) {
+    const row = document.createElement("tr");
+    row.innerHTML = `<td colspan="3" class="note">Nothing enabled in this profile.</td>`;
+    table.appendChild(row);
+  }
+  return blockers.length;
+}
+
+document.getElementById("plan-button").addEventListener("click", async () => {
+  const response = await call("plan", { profile: state.profile });
+  if (!response || !response.ok) {
+    resultText(response ? response.error : "no bridge");
+    return;
+  }
+  renderPlan(response.data);
+});
+
+document.getElementById("apply").addEventListener("click", async () => {
+  if (!state.dat) {
+    resultText("the game was not found; use Find game in Settings");
+    return;
+  }
+  const plan = await call("plan", { profile: state.profile });
+  if (!plan || !plan.ok) {
+    resultText(`failed: ${plan ? plan.error : "no bridge"}`);
+    return;
+  }
+  const blockers = renderPlan(plan.data);
+  if (blockers) {
+    resultText(`${blockers} blocker(s): fix them before applying`);
+    return;
+  }
+  if (!plan.data.claims.length) {
+    resultText("nothing to apply: no mod is enabled in this profile");
+    return;
+  }
+
+  const button = document.getElementById("apply");
+  button.disabled = true;
+  button.textContent = "applying…";
+  const response = await call("apply", { dat: state.dat, profile: state.profile });
+  button.disabled = false;
+  button.textContent = "Apply profile";
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  resultText(`installed ${data.installed}, restored ${data.restored}, unchanged ${data.unchanged}`);
+});
+
+document.getElementById("clean").addEventListener("click", async () => {
+  const response = await call("clean");
+  if (!response || !response.ok) {
+    resultText(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  resultText(`${response.data.removed} orphan(s) removed — ${formatBytes(response.data.freed_bytes)} freed`);
+  await load();
+});
+
+// ---------------------------------------------------------------------------
+// Discover
+// ---------------------------------------------------------------------------
 async function loadDiscover() {
   const list = document.getElementById("discover-list");
   const query = document.getElementById("discover-query").value;
@@ -142,7 +436,6 @@ async function loadDiscover() {
     return;
   }
   const entries = response.data || [];
-  discoverLoaded = true;
   list.innerHTML = "";
   if (!entries.length) {
     list.textContent = "nothing found";
@@ -151,6 +444,7 @@ async function loadDiscover() {
   for (const entry of entries) {
     const card = document.createElement("article");
     card.className = "card";
+    card.dataset.id = entry.id;
     card.innerHTML = `
       <h3>${escapeHtml(entry.name)}</h3>
       <p class="meta">${escapeHtml(entry.author)} · ${escapeHtml(entry.category)}</p>
@@ -165,140 +459,207 @@ async function loadDiscover() {
 document.getElementById("discover-search").addEventListener("click", loadDiscover);
 document.getElementById("discover-refresh").addEventListener("click", loadDiscover);
 
-// One handler for every card, so cards rendered later keep working.
 document.getElementById("discover-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-install]");
   if (!button) return;
   const id = Number(button.dataset.install);
   const card = button.closest(".card");
+  const note = (text) => {
+    let line = card.querySelector("[data-note]");
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "meta";
+      line.dataset.note = "1";
+      card.appendChild(line);
+    }
+    line.textContent = text;
+  };
+
+  // A submission with several files needs a choice. Picking the first one
+  // silently is how a user ends up installing the wrong variant.
+  const chosen = card.querySelector("select[data-file]");
+  let fileId = chosen ? Number(chosen.value) : null;
+
+  if (!chosen) {
+    button.disabled = true;
+    button.textContent = "checking files…";
+    const files = await call("files", { id });
+    if (!files || !files.ok) {
+      button.disabled = false;
+      button.textContent = "Install";
+      note(`failed: ${files ? files.error : "no bridge"}`);
+      return;
+    }
+    const list = files.data || [];
+    if (list.length > 1) {
+      const select = document.createElement("select");
+      select.dataset.file = "1";
+      for (const file of list) {
+        const option = document.createElement("option");
+        option.value = file.id;
+        option.textContent = `${file.name} (${formatBytes(file.size)})`;
+        select.appendChild(option);
+      }
+      card.insertBefore(select, card.querySelector(".card-actions"));
+      button.disabled = false;
+      button.textContent = "Install selected";
+      note(`${list.length} files available`);
+      return;
+    }
+    if (list.length === 1) {
+      fileId = list[0].id;
+    }
+  }
+
   button.disabled = true;
   button.textContent = "installing…";
-  const response = await call("install", { id });
+  note("downloading, importing and preparing…");
+  const args = { id };
+  if (fileId) args.fileId = fileId;
+  const response = await call("install", args);
   if (!response || !response.ok) {
     button.disabled = false;
     button.textContent = "Install";
-    const note = document.createElement("p");
-    note.className = "meta";
-    note.textContent = `failed: ${response ? response.error : "no bridge"}`;
-    card.appendChild(note);
+    note(`failed: ${response ? response.error : "no bridge"}`);
     return;
   }
   const data = response.data;
   button.textContent = "installed";
-  const note = document.createElement("p");
-  note.className = "meta";
-  note.textContent = `${data.id} v${data.version} — ${data.targets} target(s)`;
-  card.appendChild(note);
+  note(`${data.id} v${data.version} — ${data.targets} target(s), enabled`);
   await load();
 });
 
-document.getElementById("profile-select").addEventListener("change", (event) => {
-  profilePill.textContent = `Profile: ${event.target.value}`;
-});
+// ---------------------------------------------------------------------------
+// Settings and detection
+// ---------------------------------------------------------------------------
+async function loadSettings() {
+  const response = await call("settings_get");
+  if (!response || !response.ok) return;
+  const settings = response.data || {};
+  state.dat = settings.dat_path || "";
+  if (settings.dat_path) document.getElementById("dat-path").value = settings.dat_path;
+  if (settings.meta_path) document.getElementById("meta-path").value = settings.meta_path;
+  if (settings.meta_key) document.getElementById("meta-key").value = settings.meta_key;
+  if (settings.theme) {
+    document.documentElement.dataset.theme = settings.theme;
+    document.getElementById("theme-select").value = settings.theme;
+  }
+  if (settings.manager) document.getElementById("manager-path").value = settings.manager;
+}
 
 document.getElementById("theme-select").addEventListener("change", (event) => {
   document.documentElement.dataset.theme = event.target.value;
   call("settings_set", { theme: event.target.value });
 });
 
-function currentProfile() {
-  return document.getElementById("profile-select").value || "Default";
+for (const [element, key] of [["dat-path", "dat_path"], ["meta-path", "meta_path"], ["meta-key", "meta_key"]]) {
+  document.getElementById(element).addEventListener("change", async (event) => {
+    const value = event.target.value.trim();
+    const response = await call("settings_set", { [key]: value });
+    if (!response || !response.ok) {
+      resultText(`failed: ${response ? response.error : "no bridge"}`);
+      return;
+    }
+    if (key === "dat_path") state.dat = value;
+    resultText("settings saved");
+  });
 }
 
-function resultText(message) {
-  document.getElementById("result").textContent = message;
-}
-
-document.getElementById("dat-path").addEventListener("change", (event) => {
-  call("settings_set", { dat_path: event.target.value });
-});
-
-document.getElementById("meta-key").addEventListener("change", (event) => {
-  call("settings_set", { meta_key: event.target.value });
-});
-
-document.getElementById("plan-button").addEventListener("click", async () => {
-  const response = await call("plan", { profile: currentProfile() });
+async function detectGame() {
+  const buttons = ["setup-detect", "detect"].map((name) => document.getElementById(name));
+  buttons.forEach((button) => {
+    button.disabled = true;
+  });
+  const response = await call("detect");
+  buttons.forEach((button) => {
+    button.disabled = false;
+  });
   if (!response || !response.ok) {
-    resultText(response ? response.error : "no bridge");
+    document.getElementById("detect-result").textContent = `failed: ${response ? response.error : "no bridge"}`;
     return;
   }
   const data = response.data;
-  const blockers = data.blockers || [];
-  resultText(`${data.claims.length} claim(s), ${blockers.length} blocker(s)`);
-  document.getElementById("conflict-note").textContent = blockers.length
-    ? blockers.join(" · ")
-    : `${data.claims.length} target(s) will be installed by this profile.`;
-});
-
-document.getElementById("apply").addEventListener("click", async () => {
-  const dat = document.getElementById("dat-path").value.trim();
-  if (!dat) {
-    resultText("set the game data directory in Settings first");
+  if (!data.found) {
+    document.getElementById("detect-result").textContent = data.source;
+    resultText("game not found; set the paths in Settings");
     return;
   }
-  resultText("applying…");
-  const response = await call("apply", { dat, profile: currentProfile() });
-  if (!response || !response.ok) {
-    resultText(`failed: ${response ? response.error : "no bridge"}`);
-    return;
-  }
-  const data = response.data;
-  resultText(`installed ${data.installed}, restored ${data.restored}, unchanged ${data.unchanged}`);
-});
-
-document.getElementById("remove").addEventListener("click", async () => {
-  if (!selectedId) {
-    resultText("select a mod first");
-    return;
-  }
-  const response = await call("remove", { id: selectedId });
-  if (!response || !response.ok) {
-    resultText(`failed: ${response ? response.error : "no bridge"}`);
-    return;
-  }
-  resultText(`removed ${selectedId} from the library (files kept)`);
+  state.gameFound = true;
+  state.dat = data.dat_path;
+  document.getElementById("dat-path").value = data.dat_path;
+  document.getElementById("meta-path").value = data.meta_path;
+  document.getElementById("detect-result").textContent = data.source;
+  document.getElementById("setup-banner").hidden = true;
+  resultText(`game found: ${data.game}`);
   await load();
-});
-
-async function loadSettings() {
-  const response = await call("settings_get");
-  if (!response || !response.ok) return;
-  const settings = response.data || {};
-  if (settings.dat_path) document.getElementById("dat-path").value = settings.dat_path;
-  if (settings.meta_key) document.getElementById("meta-key").value = settings.meta_key;
-  if (settings.theme) document.documentElement.dataset.theme = settings.theme;
 }
+
+document.getElementById("setup-detect").addEventListener("click", detectGame);
+document.getElementById("detect").addEventListener("click", detectGame);
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
+    document.querySelectorAll(".view").forEach((view) => view.classList.remove("active"));
+    tab.classList.add("active");
+    document.getElementById(`view-${tab.dataset.view}`).classList.add("active");
+    if (tab.dataset.view === "discover") loadDiscover();
+  });
+});
 
 async function load() {
   if (!bridged()) {
-    setBridgePill("bridge: no ipc");
     renderMods();
-    select(mods[0].id);
+    if (state.mods.length) select(state.mods[0].id);
     return;
   }
   await loadSettings();
-  const response = await call("library_summary");
+  const response = await call("library_summary", { profile: state.profile });
   if (response && response.ok) {
-    setBridgePill("bridge: live");
     const data = response.data;
-    mods = data.mods.map((mod) => ({ ...mod }));
-    const select = document.getElementById("profile-select");
-    select.innerHTML = "";
-    for (const name of data.profiles) {
+    state.mods = data.mods || [];
+    state.profiles = data.profiles || ["Default"];
+    state.profile = data.profile || "Default";
+    state.totalBytes = data.total_bytes || 0;
+    state.gameFound = Boolean(data.game_found);
+    state.manager = data.manager || "";
+    if (state.manager) document.getElementById("manager-path").value = state.manager;
+
+    profileSelect.innerHTML = "";
+    for (const name of state.profiles) {
       const option = document.createElement("option");
       option.textContent = name;
-      select.appendChild(option);
+      option.selected = name === state.profile;
+      profileSelect.appendChild(option);
     }
+    profilePill.textContent = `Profile: ${state.profile}`;
+
+    document.getElementById("game-pill").textContent = state.gameFound ? "game found" : "game not found";
+    document.getElementById("setup-banner").hidden = state.gameFound;
+    if (!state.gameFound) {
+      document.getElementById("setup-text").textContent =
+        "Set the game folder in Settings, or let the manager search your Steam libraries.";
+    }
+    if (state.selectedId && !state.mods.some((mod) => mod.id === state.selectedId)) {
+      state.selectedId = null;
+    }
+    renderMods();
+    if (!state.selectedId && state.mods.length) select(state.mods[0].id);
+    else if (state.selectedId) select(state.selectedId);
   } else {
-    setBridgePill("bridge: error");
+    document.getElementById("game-pill").textContent = "bridge error";
     console.error("library_summary failed", response);
+    renderMods();
   }
-  renderMods();
-  if (mods.length) select(mods[0].id);
 }
 
 window.__ummlBoot = load;
+load();
+// In a plain browser there is no bridge; still render the fallback so the page is
+// not blank while a developer looks at it.
 setTimeout(() => {
-  if (mods === fallbackMods) load();
-}, 600);
+  if (!bridged()) load();
+}, 300);
