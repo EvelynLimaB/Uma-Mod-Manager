@@ -111,6 +111,8 @@ else {
 Copy-Item -Path (Join-Path $repo "ui") -Destination (Join-Path $stage "ui") -Recurse
 Copy-Item -Path (Join-Path $repo "keys.json") -Destination (Join-Path $stage "keys.json")
 Copy-Item -Path (Join-Path $repo "docs\SURFACES.md") -Destination (Join-Path $stage "SURFACES.md")
+# A launcher that explains a blocked executable instead of showing nothing.
+Copy-Item -Path (Join-Path $repo "scripts\windows\Run.cmd") -Destination (Join-Path $stage "Run.cmd")
 
 $signingNote = if ($signed) {
     "Every executable in this package is code-signed and timestamped."
@@ -134,7 +136,9 @@ A player-side mod manager for Umamusume Pretty Derby (Global).
 
 Run
 ---
-  umml_ui.exe        the window
+  Run.cmd            double-click this: it starts the window, and if Windows blocks
+                     the executable it explains what happened and what to try
+  umml_ui.exe        the window, directly
   umml.exe help      the command line (--json everywhere)
   umml-mcp.exe       MCP server over stdio for agents; read-only unless --allow-write
 

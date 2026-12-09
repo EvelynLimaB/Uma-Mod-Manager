@@ -292,3 +292,9 @@ Verified: the packaged `umml.exe help`, `umml_ui.exe --version` and an MCP
   `cargo build --target-dir <dir>`; cargo-produced binaries there run.
   Consequence for shipping: an unsigned 9.6 MB binary can be silently denied by
   a user's machine, with no message from our code. Code signing is the real fix.
+- Later the same evening the block widened: binaries that had run (including the
+  package built from them) were denied on the next attempt, and a package unzipped
+  into a fresh folder was denied in all three executables. So it is a verdict over
+  time, not only about copies. `scripts/windows/Run.cmd` exists because of this: it
+  starts the window and, when the launch fails, prints what happened and what to
+  try instead of leaving the user with "access denied".
