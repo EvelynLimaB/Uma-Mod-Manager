@@ -84,6 +84,8 @@ fn initialises_and_lists_only_read_tools_by_default() {
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
     assert!(names.contains(&"library"), "{names:?}");
     assert!(names.contains(&"plan"), "{names:?}");
+    assert!(names.contains(&"check"), "package validation must be readable: {names:?}");
+    assert!(names.contains(&"inspect"), "{names:?}");
     assert!(!names.contains(&"apply"), "write tools must be hidden: {names:?}");
     assert!(!names.contains(&"install"), "{names:?}");
 

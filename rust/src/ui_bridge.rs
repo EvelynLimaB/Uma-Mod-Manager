@@ -102,7 +102,48 @@ pub fn handle(manager: &Path, body: &str) -> String {
                 Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
             }
         }
+        "info" => {
+            let mod_id = text_arg(&args, "id");
+            if mod_id.is_empty() {
+                return json!({"id": id, "ok": false, "error": "info needs a mod id"}).to_string();
+            }
+            reply(id, ui_api::info(manager, mod_id))
+        }
+        "prepare" => {
+            let mod_id = text_arg(&args, "id");
+            if mod_id.is_empty() {
+                return json!({"id": id, "ok": false, "error": "prepare needs a mod id"}).to_string();
+            }
+            reply(id, ui_api::prepare(manager, mod_id))
+        }
+        "check" => {
+            let path = text_arg(&args, "path");
+            if path.is_empty() {
+                return json!({"id": id, "ok": false, "error": "check needs a path"}).to_string();
+            }
+            reply(id, ui_api::check(manager, Path::new(path)))
+        }
+        "inspect" => {
+            let path = text_arg(&args, "path");
+            if path.is_empty() {
+                return json!({"id": id, "ok": false, "error": "inspect needs a path"}).to_string();
+            }
+            reply(id, ui_api::inspect(manager, Path::new(path)))
+        }
+        "audit" => json!({"id": id, "ok": true, "data": audit(manager)}).to_string(),
         "usage" => reply(id, ui_api::usage(manager)),
+        "status" => {
+            let running = ui_api::game_running().unwrap_or(false);
+            let active_targets = crate::claims::read_active(manager)
+                .map(|active| active.len())
+                .unwrap_or(0);
+            json!({
+                "id": id,
+                "ok": true,
+                "data": {"running": running, "active_targets": active_targets}
+            })
+            .to_string()
+        }
         "delete" => {
             let mod_id = text_arg(&args, "id");
             match ui_api::delete(manager, mod_id) {

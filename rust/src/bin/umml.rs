@@ -30,6 +30,7 @@ fn main() -> ExitCode {
     let mut region = String::new();
     let mut json = false;
     let mut dry_run = false;
+    let mut settings_patch: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     let mut page: u32 = 1;
     let mut limit: u32 = 10;
     let mut positional: Vec<String> = Vec::new();
@@ -40,7 +41,8 @@ fn main() -> ExitCode {
         match argument.as_str() {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
-            | "info" | "adopt" | "launch" | "restore" => command = argument,
+            | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
+            | "inspect" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -72,6 +74,13 @@ fn main() -> ExitCode {
             }
             "--json" => json = true,
             "--dry-run" => dry_run = true,
+            "--dat-path" | "--meta-path" | "--meta-key" | "--theme" => {
+                index += 1;
+                let key = argument.trim_start_matches("--").replace('-', "_");
+                if let Some(value) = arguments.get(index) {
+                    settings_patch.insert(key, serde_json::json!(value));
+                }
+            }
             "--page" => {
                 index += 1;
                 page = arguments
@@ -220,6 +229,150 @@ fn main() -> ExitCode {
                 other => {
                     eprintln!("unknown profile action: {other}. Use `profile list` or `profile create <name>`.");
                     ExitCode::from(2)
+                }
+            }
+        }
+        "check" => {
+            let Some(path) = positional.first().map(PathBuf::from) else {
+                eprintln!("check needs a mod folder or archive path");
+                return ExitCode::from(2);
+            };
+            match umml_core::ui_api::check(&manager, &path) {
+                Ok(report) => {
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                    } else {
+                        println!(
+                            "{} v{} ({})",
+                            report["id"].as_str().unwrap_or("?"),
+                            report["version"].as_str().unwrap_or("?"),
+                            report["name"].as_str().unwrap_or("?")
+                        );
+                        let targets = report["targets"].as_array().cloned().unwrap_or_default();
+                        for target in &targets {
+                            println!("  {}", target["target"].as_str().unwrap_or("?"));
+                            for asset in target["assets"].as_array().cloned().unwrap_or_default() {
+                                println!("      asset: {}", asset.as_str().unwrap_or("?"));
+                            }
+                        }
+                        let unmapped = report["unmapped"].as_array().map(Vec::len).unwrap_or(0);
+                        let not_bundles =
+                            report["not_bundles"].as_array().map(Vec::len).unwrap_or(0);
+                        println!(
+                            "{} target(s), {} unmapped, {} not a bundle",
+                            targets.len(),
+                            unmapped,
+                            not_bundles
+                        );
+                    }
+                    if report["ready"].as_bool().unwrap_or(false) {
+                        ExitCode::SUCCESS
+                    } else {
+                        eprintln!("this package would install nothing");
+                        ExitCode::FAILURE
+                    }
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "inspect" => {
+            let Some(path) = positional.first().map(PathBuf::from) else {
+                eprintln!("inspect needs a bundle path");
+                return ExitCode::from(2);
+            };
+            match umml_core::ui_api::inspect(&manager, &path) {
+                Ok(report) => {
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                    } else {
+                        println!("bundle  {}", report["bundle"].as_str().unwrap_or("?"));
+                        match report["target"].as_str() {
+                            Some(target) => println!("target  {target}"),
+                            None => println!("target  (not in this game version)"),
+                        }
+                        for asset in report["assets"].as_array().cloned().unwrap_or_default() {
+                            println!("asset   {}", asset.as_str().unwrap_or("?"));
+                        }
+                        println!("bytes   {}", report["bytes"].as_u64().unwrap_or(0));
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "files" => {
+            let Some(mod_id) = positional.first().and_then(|value| value.parse::<i64>().ok()) else {
+                eprintln!(
+                    "files needs a catalogue submission id. Find one with `{} discover <term>`.",
+                    program_name()
+                );
+                return ExitCode::from(2);
+            };
+            match umml_core::provider::files(mod_id) {
+                Ok(files) => {
+                    if json {
+                        println!("{}", serde_json::to_string(&files).unwrap_or_default());
+                    } else if files.is_empty() {
+                        println!("submission {mod_id} has no downloadable files");
+                    } else {
+                        println!("{:<10}  {:>10}  name", "file id", "size");
+                        for file in &files {
+                            println!(
+                                "{:<10}  {:>10}  {}",
+                                file.id,
+                                human_bytes(file.size.max(0) as u64),
+                                file.name
+                            );
+                        }
+                        println!("install one with `{} install {mod_id} <file id>`", program_name());
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "settings" => {
+            if settings_patch.is_empty() {
+                match umml_core::ui_api::settings_get(&manager) {
+                    Ok(settings) => {
+                        if json {
+                            println!("{}", serde_json::to_string(&settings).unwrap_or_default());
+                        } else {
+                            println!("{}", serde_json::to_string_pretty(&settings).unwrap_or_default());
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            } else {
+                let patch = serde_json::Value::Object(settings_patch.clone());
+                match umml_core::ui_api::settings_set(&manager, &patch) {
+                    Ok(_) => {
+                        if json {
+                            println!("{}", serde_json::to_string(&patch).unwrap_or_default());
+                        } else {
+                            for key in settings_patch.keys() {
+                                println!("saved {key}");
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("error: {error}");
+                        ExitCode::FAILURE
+                    }
                 }
             }
         }
@@ -908,6 +1061,10 @@ Commands
   import <path>          Import a folder or archive, then prepare it
   prepare <mod-id>       Prepare an already imported mod
   discover [query]       Search the catalogue; --page and --limit page through it
+  files <submission>     List a submission's downloadable files
+  check <path>           Validate a package: targets, unmapped files, ready or not
+  inspect <bundle>       Read one bundle: name, game target and the asset behind it
+  settings               Show settings; pass --dat-path/--meta-path/--meta-key/--theme to write
   plan                   Show what the selected profile installs
   apply                  Write the profile to the game (the game must be closed)
   restore                Put the game back to vanilla, using the baselines
@@ -929,6 +1086,10 @@ Options
   --region <name>   Region filter, e.g. global
   --page <n>        Catalogue page, discover only
   --limit <n>       Results per page, discover only
+  --dat-path <path>   settings: record the asset archive
+  --meta-path <path>  settings: record the metadata database
+  --meta-key <hex>    settings: record the metadata key
+  --theme <name>      settings: dark, light or high-contrast
   --dry-run         launch only: say how it would start the game, do not start it
   --dat <path>      Asset archive, apply only
   --meta <path>     Metadata database, apply only

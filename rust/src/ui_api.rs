@@ -890,8 +890,127 @@ fn forget_from_profiles(manager: &Path, mod_id: &str) {
     let _ = save_profiles(manager, &document);
 }
 
-/// Register and prepare mod folders that exist on disk but not in the registry.
+/// Validate a mod package without touching the library or the game.
 ///
+/// Imports into a throwaway manager, prepares against the real metadata, and
+/// reports what the package would claim. This is the check a mod author runs
+/// before publishing: it answers "does the game know these bundles, and what would
+/// they overwrite".
+pub fn check(manager: &Path, source: &Path) -> Result<Value, UiError> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let scratch = std::env::temp_dir().join(format!(
+        "umml-check-{}-{stamp}",
+        std::process::id()
+    ));
+
+    let outcome = (|| -> Result<Value, UiError> {
+        if !source.exists() {
+            return Err(UiError::Invalid(format!(
+                "no such file or folder: {}",
+                source.display()
+            )));
+        }
+        let imported = if source.is_dir() {
+            crate::import::import_folder(&scratch, source, None)?
+        } else {
+            crate::import::import_archive(&scratch, source, None)?
+        };
+        let metadata = open_metadata(manager, None)?;
+        let prepared = crate::library::prepare_mod(&scratch, &metadata, &imported.id)?;
+
+        let mut targets = Vec::new();
+        for target in &prepared.targets {
+            let bundle = target.rsplit('/').next().unwrap_or(target);
+            let assets = metadata.assets_in_bundle(bundle).unwrap_or_default();
+            targets.push(json!({"target": target, "assets": assets}));
+        }
+
+        Ok(json!({
+            "id": imported.id,
+            "name": imported.name,
+            "version": imported.version,
+            "targets": targets,
+            "unmapped": prepared.unmapped,
+            "not_bundles": prepared.not_bundles,
+            "ready": !prepared.targets.is_empty(),
+        }))
+    })();
+
+    let _ = fs::remove_dir_all(&scratch);
+    outcome
+}
+
+/// One bundle, read the way preparation reads it: name, target, asset.
+pub fn inspect(manager: &Path, path: &Path) -> Result<Value, UiError> {
+    let bytes = fs::read(path)?;
+    let name = crate::bundle::asset_bundle_name(&bytes)
+        .map_err(|error| UiError::Invalid(error.to_string()))?
+        .ok_or_else(|| UiError::Invalid("no AssetBundle object in this file".to_string()))?;
+
+    let metadata = open_metadata(manager, None).ok();
+    let (target, assets) = match &metadata {
+        Some(metadata) => match metadata.entry(&name)? {
+            Some(entry) => (
+                Some(entry.target_path()),
+                metadata.assets_in_bundle(&entry.bundle).unwrap_or_default(),
+            ),
+            None => (None, Vec::new()),
+        },
+        None => (None, Vec::new()),
+    };
+
+    Ok(json!({
+        "bundle": name,
+        "target": target,
+        "assets": assets,
+        "bytes": bytes.len(),
+        "known": target.is_some(),
+    }))
+}
+
+/// Everything known about one mod, as data so every surface can render it.
+pub fn info(manager: &Path, mod_id: &str) -> Result<Value, UiError> {
+    let records = claims::load_records(manager)?;
+    let record = records
+        .iter()
+        .find(|record| record.id == mod_id)
+        .ok_or_else(|| UiError::Invalid(format!("unknown mod: {mod_id}")))?;
+    let profiles = claims::load_profiles(manager).unwrap_or_default();
+    let enabled_in: Vec<String> = profiles
+        .iter()
+        .filter(|profile| profile.enabled.iter().any(|id| id == &record.id))
+        .map(|profile| profile.name.clone())
+        .collect();
+
+    Ok(json!({
+        "id": record.id,
+        "name": record.name,
+        "version": record.version,
+        "regions": record.regions,
+        "source": record.source.as_ref().map(|source| source.provider.clone()),
+        "source_path": record.source_path,
+        "prepared_path": record.prepared_path,
+        "targets": record.files,
+        "enabled_in": enabled_in,
+    }))
+}
+
+/// Decode a mod's source bundles into prepared targets.
+pub fn prepare(manager: &Path, mod_id: &str) -> Result<Value, UiError> {
+    let metadata = open_metadata(manager, None)?;
+    let report = crate::library::prepare_mod(manager, &metadata, mod_id)?;
+    Ok(json!({
+        "id": mod_id,
+        "targets": report.targets,
+        "unmapped": report.unmapped,
+        "not_bundles": report.not_bundles,
+    }))
+}
+
+/// Register and prepare mod folders that exist on disk but not in the registry.///
 /// This is what makes "orphan" harmless: the data is recovered instead of being
 /// offered up for deletion.
 pub fn adopt(manager: &Path) -> Result<AdoptReport, UiError> {
@@ -1197,6 +1316,27 @@ mod tests {
         let report = restore(&layout.root, &dat, &meta).expect("restore");
         assert_eq!(report.restored, 0);
         assert_eq!(report.installed, 0);
+    }
+
+    #[test]
+    fn inspect_reports_a_file_that_is_not_a_bundle() {
+        let layout = Layout::new("inspect-not-bundle");
+        let path = layout.root.join("bundle.bin");
+        fs::write(&path, b"not a bundle").expect("bundle");
+        let error = inspect(&layout.root, &path).expect_err("must refuse");
+        assert!(error.to_string().to_lowercase().contains("bundle"), "{error}");
+    }
+
+    #[test]
+    fn check_without_metadata_fails_instead_of_claiming_success() {
+        let layout = Layout::new("check-no-meta");
+        let folder = layout.root.join("mod");
+        fs::create_dir_all(&folder).expect("mod");
+        fs::write(folder.join("setting.json"), br#"{"id":"m","version":"1"}"#).expect("manifest");
+        fs::write(folder.join("a.bundle"), b"x").expect("bundle");
+        // No settings, so the metadata cannot open: a validator must say so rather
+        // than report zero targets as if the package were fine.
+        assert!(check(&layout.root, &folder).is_err());
     }
 
     #[test]
