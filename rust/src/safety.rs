@@ -276,6 +276,25 @@ mod tests {
     }
 
     #[test]
+    fn every_safety_error_says_something() {
+        // An empty message turns a refusal into a mystery in the interface.
+        let variants = [
+            SafetyError::Absolute,
+            SafetyError::Traversal,
+            SafetyError::EmptySegment,
+            SafetyError::Nul,
+            SafetyError::DrivePrefix,
+            SafetyError::NotAFile,
+            SafetyError::NoParent,
+        ];
+        for variant in variants {
+            let text = variant.to_string();
+            assert!(!text.trim().is_empty(), "{variant:?} has no message");
+            assert!(text.len() > 10, "{variant:?} message is too vague: {text:?}");
+        }
+    }
+
+    #[test]
     fn refuses_to_copy_a_directory_as_a_file() {
         let dir = std::env::temp_dir().join(format!("umml-copy-dir-{}", std::process::id()));
         fs::create_dir_all(dir.join("source")).expect("temp dir");

@@ -79,3 +79,5 @@ extractor-inbox/
 
 # cargo-mutants output
 rust/mutants.out/
+rust/mutants.out*/
+

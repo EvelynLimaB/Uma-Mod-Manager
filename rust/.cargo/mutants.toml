@@ -1,0 +1,17 @@
+# Mutants a behavioural test cannot tell apart from the original, with the reason.
+#
+# cargo-mutants reports a "missed" mutant when no test fails. For these the mutant
+# is not a different behaviour for a user, so no test can honestly kill it.
+
+exclude_re = [
+  # A unique staging folder name. Killing this needs two imports to hash the same
+  # nanosecond, which is a race, not a behaviour.
+  "replace stamp -> String",
+
+  # Buffer size in the hashing loop: only throughput changes, never a digest.
+  "replace \\* with \\+ in sha256_file",
+
+  # The "and N more" suffix of a diagnostic message. The mutation changes the count
+  # printed, not what is accepted or refused.
+  "replace [<>] with .* in find_mod_root",
+]

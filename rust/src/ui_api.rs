@@ -993,7 +993,7 @@ fn pending_changes(manager: &Path, records: &[claims::Record], enabled: &[String
         }
     }
     for target in active.keys() {
-        if !claimed.iter().any(|item| *item == target) {
+        if !claimed.contains(&target) {
             // Enabled set no longer claims it: apply will restore it.
             pending += 1;
         }
@@ -1089,6 +1089,28 @@ mod tests {
 
         fs::remove_file(&dat).expect("remove");
         assert!(!recorded_dat_path(&layout.root), "a path that no longer exists does not");
+    }
+
+    #[test]
+    fn clean_keeps_a_folder_that_looks_like_a_mod_but_cannot_be_adopted() {
+        let layout = Layout::new("clean-keeps-unadoptable");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": []}).to_string(),
+        )
+        .expect("mods");
+        // A manifest at the id level, with no version folder: adopt cannot take it,
+        // but it is still a mod folder and deleting it would destroy data.
+        let dir = layout.root.join("sources").join("x");
+        fs::create_dir_all(&dir).expect("sources");
+        fs::write(dir.join("setting.json"), json!({"id": "x"}).to_string()).expect("manifest");
+        fs::write(dir.join("payload.bin"), vec![5u8; 128]).expect("payload");
+
+        let report = clean_orphans(&layout.root).expect("clean");
+
+        assert_eq!(report.removed, 0, "nothing may be deleted");
+        assert!(report.kept.contains(&"x".to_string()), "kept: {:?}", report.kept);
+        assert!(dir.join("payload.bin").is_file());
     }
 
     #[test]

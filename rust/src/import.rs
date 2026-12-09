@@ -17,6 +17,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const MAX_ENTRIES: usize = 20_000;
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
+/// The limits an import runs under.
+///
+/// Passed in rather than read from the constants so a test can exercise the cap
+/// without creating twenty thousand files: the check is the behaviour, the number
+/// is policy.
+#[derive(Debug, Clone, Copy)]
+pub struct Caps {
+    pub entries: usize,
+    pub bytes: u64,
+}
+
+impl Default for Caps {
+    fn default() -> Self {
+        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES }
+    }
+}
+
 const MANIFEST_NAMES: [&str; 2] = ["umml-mod.json", "setting.json"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +113,15 @@ pub fn import_folder(
     folder: &Path,
     id_override: Option<&str>,
 ) -> Result<ImportedMod, ImportError> {
+    import_folder_with(manager, folder, id_override, Caps::default())
+}
+
+pub fn import_folder_with(
+    manager: &Path,
+    folder: &Path,
+    id_override: Option<&str>,
+    caps: Caps,
+) -> Result<ImportedMod, ImportError> {
     let root = find_mod_root(folder)?;
     let manifest_path = manifest_in(&root)
         .ok_or_else(|| ImportError::NotAMod(format!("no manifest in {}", root.display())))?;
@@ -135,7 +161,7 @@ pub fn import_folder(
         });
     }
     fs::create_dir_all(&destination)?;
-    copy_tree(&root, &destination)?;
+    copy_tree(&root, &destination, caps)?;
 
     let imported = ImportedMod { id, name, version, source_path: destination };
     register(manager, &imported)?;
@@ -268,6 +294,15 @@ pub fn import_archive(
     archive: &Path,
     id_override: Option<&str>,
 ) -> Result<ImportedMod, ImportError> {
+    import_archive_with(manager, archive, id_override, Caps::default())
+}
+
+pub fn import_archive_with(
+    manager: &Path,
+    archive: &Path,
+    id_override: Option<&str>,
+    caps: Caps,
+) -> Result<ImportedMod, ImportError> {
     let extension = archive
         .extension()
         .map(|value| value.to_string_lossy().to_ascii_lowercase())
@@ -279,20 +314,20 @@ pub fn import_archive(
     fs::create_dir_all(&staging)?;
     let result = (|| {
         match extension.as_str() {
-            "zip" => extract_zip(archive, &staging)?,
+            "zip" => extract_zip(archive, &staging, caps)?,
             "7z" => {
                 sevenz_rust::decompress_file(archive, &staging)
                     .map_err(|error| ImportError::Archive(error.to_string()))?;
             }
             other => return Err(ImportError::UnsupportedArchive(other.to_string())),
         }
-        import_folder(manager, &staging, id_override)
+        import_folder_with(manager, &staging, id_override, caps)
     })();
     let _ = fs::remove_dir_all(&staging);
     result
 }
 
-fn extract_zip(archive: &Path, destination: &Path) -> Result<(), ImportError> {
+fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {
     let file = fs::File::open(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(|error| ImportError::Archive(error.to_string()))?;
     let mut entries = 0usize;
@@ -317,10 +352,10 @@ fn extract_zip(archive: &Path, destination: &Path) -> Result<(), ImportError> {
         }
         entries += 1;
         total = total.saturating_add(entry.size());
-        if entries > MAX_ENTRIES {
+        if entries > caps.entries {
             return Err(ImportError::TooManyEntries(entries));
         }
-        if total > MAX_BYTES {
+        if total > caps.bytes {
             return Err(ImportError::TooLarge(total));
         }
         if let Some(parent) = target.parent() {
@@ -333,10 +368,10 @@ fn extract_zip(archive: &Path, destination: &Path) -> Result<(), ImportError> {
 }
 
 /// Copy a mod tree, refusing links and special files.
-fn copy_tree(source: &Path, destination: &Path) -> Result<(), ImportError> {
+fn copy_tree(source: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {
     let mut entries = 0usize;
     let mut total = 0u64;
-    copy_directory(source, destination, &mut entries, &mut total)
+    copy_directory(source, destination, &mut entries, &mut total, caps)
 }
 
 fn copy_directory(
@@ -344,6 +379,7 @@ fn copy_directory(
     destination: &Path,
     entries: &mut usize,
     total: &mut u64,
+    caps: Caps,
 ) -> Result<(), ImportError> {
     for entry in fs::read_dir(source)? {
         let entry = entry?;
@@ -358,7 +394,7 @@ fn copy_directory(
         let target = destination.join(entry.file_name());
         if kind.is_dir() {
             fs::create_dir_all(&target)?;
-            copy_directory(&entry.path(), &target, entries, total)?;
+            copy_directory(&entry.path(), &target, entries, total, caps)?;
             continue;
         }
         if !kind.is_file() {
@@ -369,10 +405,10 @@ fn copy_directory(
         }
         *entries += 1;
         *total = total.saturating_add(metadata.len());
-        if *entries > MAX_ENTRIES {
+        if *entries > caps.entries {
             return Err(ImportError::TooManyEntries(*entries));
         }
-        if *total > MAX_BYTES {
+        if *total > caps.bytes {
             return Err(ImportError::TooLarge(*total));
         }
         fs::copy(entry.path(), &target)?;
@@ -544,6 +580,182 @@ mod tests {
             import_folder(&layout.manager, &layout.root.join("wrap"), None).expect("import");
         assert_eq!(imported.id, "nested");
         assert_eq!(imported.version, "2");
+    }
+
+    #[test]
+    fn the_caps_are_what_the_reference_build_uses() {
+        // A policy, not an implementation detail: raising it silently would let an
+        // archive fill the disk.
+        assert_eq!(MAX_ENTRIES, 20_000);
+        assert_eq!(MAX_BYTES, 8 * 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn a_staging_folder_name_is_never_a_mod_id() {
+        let layout = Layout::new("staging-name");
+        // The archive extractor stages into `import-<stamp>`; a package with no id
+        // inside must not be named after that temporary folder.
+        layout.write("import-123456/setting.json", br#"{"version":"1"}"#);
+        layout.write("import-123456/a.bundle", b"x");
+
+        let result = import_folder(&layout.manager, &layout.root.join("import-123456"), None);
+        assert!(
+            matches!(result, Err(ImportError::MissingId(_))),
+            "an archive folder name became a mod id: {result:?}"
+        );
+    }
+
+    #[test]
+    fn a_second_version_does_not_duplicate_the_registry_entry() {
+        let layout = Layout::new("two-versions");
+        layout.write("one/setting.json", br#"{"id":"m","version":"1"}"#);
+        layout.write("one/a.bundle", b"x");
+        layout.write("two/setting.json", br#"{"id":"m","version":"2"}"#);
+        layout.write("two/a.bundle", b"y");
+
+        import_folder(&layout.manager, &layout.root.join("one"), None).expect("first");
+        import_folder(&layout.manager, &layout.root.join("two"), None).expect("second");
+
+        let registry: Value = serde_json::from_str(
+            &fs::read_to_string(layout.manager.join("mods.json")).expect("read"),
+        )
+        .expect("json");
+        assert_eq!(
+            registry["mods"].as_array().map(Vec::len),
+            Some(1),
+            "the registry must hold one entry per mod id, not per version"
+        );
+    }
+
+    #[test]
+    fn a_single_file_that_is_not_an_exe_is_not_called_an_installer() {
+        let layout = Layout::new("single-txt");
+        layout.write("pkg/readme.txt", b"hello");
+        let error = import_folder(&layout.manager, &layout.root.join("pkg"), None)
+            .expect_err("not a mod");
+        let message = error.to_string();
+        assert!(!message.contains("installer"), "wrong diagnosis: {message}");
+        assert!(message.contains("readme.txt"), "must name what it found: {message}");
+    }
+
+    #[test]
+    fn the_entry_cap_stops_a_folder_copy() {
+        let layout = Layout::new("copy-entry-cap");
+        for index in 0..3 {
+            layout.write(&format!("mod/f{index}.bin"), b"x");
+        }
+        layout.write("mod/setting.json", br#"{"id":"cap","version":"1"}"#);
+
+        let result = import_folder_with(
+            &layout.manager,
+            &layout.root.join("mod"),
+            None,
+            Caps { entries: 2, bytes: u64::MAX },
+        );
+        assert!(matches!(result, Err(ImportError::TooManyEntries(_))), "{result:?}");
+    }
+
+    #[test]
+    fn the_byte_cap_stops_a_folder_copy() {
+        let layout = Layout::new("copy-byte-cap");
+        layout.write("mod/setting.json", br#"{"id":"cap","version":"1"}"#);
+        layout.write("mod/big.bin", &[7u8; 200]);
+
+        let result = import_folder_with(
+            &layout.manager,
+            &layout.root.join("mod"),
+            None,
+            Caps { entries: 100, bytes: 10 },
+        );
+        assert!(matches!(result, Err(ImportError::TooLarge(_))), "{result:?}");
+    }
+
+    #[test]
+    fn the_entry_cap_stops_an_archive_while_extracting() {
+        let layout = Layout::new("zip-entry-cap");
+        let archive = layout.root.join("three.zip");
+        {
+            let file = fs::File::create(&archive).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            for index in 0..3 {
+                zip.start_file(format!("f{index}.bin"), options).expect("entry");
+            }
+            zip.finish().expect("finish");
+        }
+
+        let result = import_archive_with(
+            &layout.manager,
+            &archive,
+            None,
+            Caps { entries: 2, bytes: u64::MAX },
+        );
+        assert!(matches!(result, Err(ImportError::TooManyEntries(_))), "{result:?}");
+    }
+
+    #[test]
+    fn the_byte_cap_stops_an_archive_by_declared_size() {
+        let layout = Layout::new("zip-byte-cap");
+        let archive = layout.root.join("big.zip");
+        {
+            let file = fs::File::create(&archive).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("big.bin", zip::write::SimpleFileOptions::default())
+                .expect("entry");
+            use std::io::Write;
+            zip.write_all(&[3u8; 200]).expect("write");
+            zip.finish().expect("finish");
+        }
+
+        let result = import_archive_with(
+            &layout.manager,
+            &archive,
+            None,
+            Caps { entries: 100, bytes: 10 },
+        );
+        assert!(matches!(result, Err(ImportError::TooLarge(_))), "{result:?}");
+    }
+
+    #[test]
+    fn a_folder_exactly_at_the_entry_cap_is_allowed() {
+        let layout = Layout::new("copy-at-cap");
+        layout.write("mod/setting.json", br#"{"id":"cap","version":"1"}"#);
+        layout.write("mod/a.bundle", b"x");
+
+        // Two files, cap of two: the boundary must be inclusive.
+        let result = import_folder_with(
+            &layout.manager,
+            &layout.root.join("mod"),
+            None,
+            Caps { entries: 2, bytes: u64::MAX },
+        );
+        assert!(result.is_ok(), "an import exactly at the cap was refused: {result:?}");
+    }
+
+    #[test]
+    fn an_archive_exactly_at_both_caps_is_allowed() {
+        let layout = Layout::new("zip-at-cap");
+        let manifest = br#"{"id":"cap","version":"1"}"#;
+        let payload = vec![9u8; 100];
+        let archive = layout.root.join("at-cap.zip");
+        {
+            let file = fs::File::create(&archive).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("setting.json", options).expect("manifest");
+            use std::io::Write;
+            zip.write_all(manifest).expect("write");
+            zip.start_file("a.bundle", options).expect("payload");
+            zip.write_all(&payload).expect("write");
+            zip.finish().expect("finish");
+        }
+
+        let exact = Caps {
+            entries: 2,
+            bytes: (manifest.len() + payload.len()) as u64,
+        };
+        let result = import_archive_with(&layout.manager, &archive, None, exact);
+        assert!(result.is_ok(), "an archive exactly at the caps was refused: {result:?}");
     }
 
     #[test]

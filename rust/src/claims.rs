@@ -321,6 +321,61 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_fingerprint_survives_resolution() {
+        let root = std::env::temp_dir().join(format!("umml-claims-fp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        fs::write(
+            root.join("mods.json"),
+            json!({"version": 2, "mods": [
+                {"id": "a", "name": "A", "version": "1", "prepared_path": "x",
+                 "files": {"G7/x": "aa"},
+                 "compatibility": {"metadata_fingerprint": "  ABC  "}},
+                {"id": "b", "name": "B", "version": "1", "prepared_path": "x",
+                 "files": {"75/y": "bb"},
+                 "compatibility": {"metadata_fingerprint": "   "}}]})
+            .to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a", "b"]}]})
+                .to_string(),
+        )
+        .expect("profiles");
+
+        let resolution = resolve(&root, "Default", "").expect("resolve");
+        assert_eq!(resolution.profile, "Default", "the plan must name its profile");
+        assert_eq!(
+            resolution.claims["G7/x"].declared_fingerprint.as_deref(),
+            Some("abc"),
+            "a declared fingerprint must survive, trimmed and lowercased"
+        );
+        assert_eq!(
+            resolution.claims["75/y"].declared_fingerprint, None,
+            "a blank fingerprint is not a fingerprint"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn every_library_error_says_something() {
+        let variants = [
+            LibraryError::Missing(PathBuf::from("mods.json")),
+            LibraryError::UnknownProfile("Nope".to_string()),
+            LibraryError::Invalid {
+                path: PathBuf::from("profiles.json"),
+                message: "not json".to_string(),
+            },
+        ];
+        for variant in variants {
+            let text = variant.to_string();
+            assert!(!text.trim().is_empty(), "{variant:?} has no message");
+        }
+    }
+
+    #[test]
     fn the_default_selection_is_allowed() {
         let layout = Layout::new("default", json!({}));
         let resolution = resolve(&layout.root, "On", "").expect("resolve");

@@ -224,6 +224,25 @@ real library (IPC log: `settings_get`, `library_summary` with the profile).
 Known gaps: no auto-apply on game launch, no mod ordering, no per-mod option
 groups, no packaging yet.
 
+## Test quality, measured
+
+| layer | number | what it proves |
+|---|---|---|
+| unit + integration | 118 | behaviour on crafted inputs |
+| adversarial (`tests/adversarial.rs`) | 19 | the code refuses to leave its root, panic, or trust garbage |
+| journey (`scripts/user-journey.ps1`) | 7 steps | an empty folder becomes an installed, planned, deleted mod |
+| mutation (`cargo-mutants`) | 0 missed on `safety`, `import`, `claims` | the suite depends on those lines doing their job |
+| clippy | 0 warnings | — |
+
+Mutation testing went 26 missed → 15 → 12 → 0 across three rounds. The gaps it
+found were real: the staging-folder name could become a mod id, a second version
+could duplicate the registry entry, a single non-exe was reported as an installer,
+the caps were only enforced where a test could not reach them (they are injected as
+`Caps` now), and two error types could lose their message. Six mutants are
+documented as equivalent in `rust/.cargo/mutants.toml` with the reason.
+
+Fuzzing is not covered: `cargo-fuzz` needs libFuzzer, which does not run on Windows.
+
 ## Next steps, in order
 
 1. ~~Spike A~~ — passed: `unityfs` reads the real bundle and its `m_Name`.
