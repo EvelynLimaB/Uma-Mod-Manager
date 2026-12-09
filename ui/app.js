@@ -23,6 +23,7 @@ let state = {
   dat: "",
   search: "",
   selectedId: null,
+  discoverPage: 1,
 };
 
 const pending = new Map();
@@ -117,7 +118,21 @@ if (new URLSearchParams(location.search).has("mock")) {
         // Recorded so a browser check can prove the page forwards the typed
         // term instead of calling discover with an empty query.
         window.__lastDiscover = request.args || {};
-        data = entries;
+        data =
+          (request.args.page || 1) > 1
+            ? []
+            : [
+                ...entries,
+                ...Array.from({ length: 22 }, (_, index) => ({
+                  id: 900000 + index,
+                  name: `filler ${index + 1}`,
+                  author: "test",
+                  downloads: 0,
+                  category: "Skins",
+                })),
+              ];
+      } else if (request.cmd === "prepare") {
+        data = { id: request.args.id, targets: ["a", "b"], unmapped: [], not_bundles: [] };
       } else if (request.cmd === "install") {
         state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280 });
         data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
@@ -269,6 +284,9 @@ function select(id) {
         ? "Enabled in this profile: its targets are part of the next apply."
         : "Disabled in this profile: its targets are left alone by the next apply.")
     : "";
+  // A mod whose preparation failed (rotated metadata key, a bad bundle) can be
+  // retried here instead of being unstuck only from a terminal.
+  document.getElementById("prepare").hidden = !mod || mod.state !== "needs prepare";
   resetRemove();
 }
 
@@ -404,6 +422,24 @@ function resetRemove() {
   document.getElementById("remove").classList.add("danger");
   if (removeTimer) clearTimeout(removeTimer);
 }
+
+document.getElementById("prepare").addEventListener("click", async () => {
+  if (!state.selectedId) return;
+  const id = state.selectedId;
+  const button = document.getElementById("prepare");
+  button.disabled = true;
+  button.textContent = "preparing…";
+  const response = await call("prepare", { id });
+  button.disabled = false;
+  button.textContent = "Prepare";
+  if (!response || !response.ok) {
+    resultText(`prepare failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const targets = (response.data.targets || []).length;
+  resultText(`prepared ${id} — ${targets} target(s), ${(response.data.unmapped || []).length} unmapped`);
+  await load();
+});
 
 document.getElementById("remove").addEventListener("click", async () => {
   if (!state.selectedId) {
@@ -569,15 +605,20 @@ async function loadDiscover() {
   const list = document.getElementById("discover-list");
   const query = document.getElementById("discover-query").value;
   list.textContent = "loading…";
-  const response = await call("discover", { page: 1, perPage: 24, query });
+  const perPage = 24;
+  const response = await call("discover", { page: state.discoverPage, perPage, query });
   if (!response || !response.ok) {
     list.textContent = response ? `failed: ${response.error}` : "no bridge";
     return;
   }
   const entries = response.data || [];
   list.innerHTML = "";
+  document.getElementById("discover-page").textContent = `page ${state.discoverPage}`;
+  document.getElementById("discover-prev").disabled = state.discoverPage <= 1;
+  document.getElementById("discover-next").disabled = entries.length < perPage;
   if (!entries.length) {
-    list.textContent = "nothing found";
+    list.textContent =
+      state.discoverPage > 1 ? "nothing on this page" : "nothing found";
     return;
   }
   for (const entry of entries) {
@@ -595,8 +636,19 @@ async function loadDiscover() {
   }
 }
 
-document.getElementById("discover-search").addEventListener("click", loadDiscover);
+document.getElementById("discover-search").addEventListener("click", () => {
+  state.discoverPage = 1;
+  loadDiscover();
+});
 document.getElementById("discover-refresh").addEventListener("click", loadDiscover);
+document.getElementById("discover-next").addEventListener("click", () => {
+  state.discoverPage += 1;
+  loadDiscover();
+});
+document.getElementById("discover-prev").addEventListener("click", () => {
+  state.discoverPage = Math.max(1, state.discoverPage - 1);
+  loadDiscover();
+});
 
 document.getElementById("discover-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-install]");

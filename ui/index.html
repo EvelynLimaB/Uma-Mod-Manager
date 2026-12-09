@@ -76,6 +76,7 @@
           <p class="meta" id="detail-meta"></p>
           <p class="note" id="detail-note"></p>
           <div class="actions">
+            <button class="button" id="prepare" hidden>Prepare</button>
             <button class="button danger" id="remove">Remove</button>
           </div>
         </aside>
@@ -104,6 +105,9 @@
         <input class="search" id="discover-query" placeholder="Search the Global catalogue">
         <button class="button" id="discover-search">Search</button>
         <button class="button" id="discover-refresh">Refresh</button>
+        <button class="button" id="discover-prev" disabled>‹ Previous</button>
+        <span class="note" id="discover-page">page 1</span>
+        <button class="button" id="discover-next">Next ›</button>
       </div>
       <p class="note">Entries come from the provider API. The window never renders the
       website: no remote script, no third-party HTML.</p>
