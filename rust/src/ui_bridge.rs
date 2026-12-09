@@ -470,17 +470,18 @@ mod tests {
     fn audits_a_healthy_library() {
         let layout = Layout::new("audit");
         let checks = audit(&layout.root);
-        // The synthetic layout has no metadata database, so that one check is
-        // expected to fail here; it is exercised against a real library by
-        // `umml selftest`.
+        // Environment checks cannot pass on a machine without the game or a metadata
+        // database; they are exercised against a real library by `umml selftest`.
+        // Everything that depends only on this synthetic library must pass.
+        let environment = ["metadata opens", "game found"];
         let failed: Vec<_> = checks
             .iter()
-            .filter(|check| !check.passed && check.name != "metadata opens")
+            .filter(|check| !check.passed && !environment.contains(&check.name.as_str()))
             .collect();
         assert!(failed.is_empty(), "{failed:?}");
         assert!(checks.iter().any(|check| check.name == "plan:Default"));
         assert!(checks.iter().any(|check| check.name == "settings"));
-        assert!(checks.iter().any(|check| check.name == "metadata opens"));
+        assert!(checks.iter().any(|check| check.name == "game found"));
     }
 
     #[test]
