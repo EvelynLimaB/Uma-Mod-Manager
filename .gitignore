@@ -81,3 +81,5 @@ extractor-inbox/
 rust/mutants.out/
 rust/mutants.out*/
 
+dist/
+

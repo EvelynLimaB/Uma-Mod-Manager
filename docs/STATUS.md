@@ -244,6 +244,18 @@ documented as equivalent in `rust/.cargo/mutants.toml` with the reason.
 
 Fuzzing is not covered: `cargo-fuzz` needs libFuzzer, which does not run on Windows.
 
+## Packaging
+
+`scripts/package.ps1` builds the three binaries (`umml`, `umml_ui`, `umml-mcp`)
+into a staging target directory and **moves** them into `dist/umml-<version>-windows-x64/`
+along with `ui/`, `keys.json`, `SURFACES.md` and a README that explains the
+unsigned-binary risk. Moving instead of copying is deliberate: on this machine a
+copy of an unsigned build is refused by Windows (`access denied`), while a file
+built or renamed in place runs.
+
+Verified: the packaged `umml.exe help`, `umml_ui.exe --version` and an MCP
+`initialize` handshake all work from the dist folder; the zip is 8.1 MB.
+
 ## Next steps, in order
 
 1. ~~Spike A~~ — passed: `unityfs` reads the real bundle and its `m_Name`.
