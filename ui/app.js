@@ -15,6 +15,7 @@ let state = {
   profile: "Default",
   totalBytes: 0,
   cacheBytes: 0,
+  pending: 0,
   gameFound: false,
   manager: "",
   dat: "",
@@ -84,9 +85,11 @@ if (new URLSearchParams(location.search).has("mock")) {
       let ok = true;
       if (request.cmd === "library_summary") {
         data = {
-          profiles: state.profiles, profile: state.profile, mods: state.mods,
+          profiles: state.profiles, profile: state.profile,
+          mods: state.mods.map((mod) => ({ ...mod, conflict: mod.id === "local-01" })),
           total_bytes: state.mods.reduce((sum, mod) => sum + (mod.bytes || 0), 0),
           cache_bytes: state.totalBytes,
+          pending: state.mods.filter((mod) => mod.enabled).length,
           game_found: state.gameFound, manager: "C:/mock/UMML Manager",
         };
       } else if (request.cmd === "settings_get") {
@@ -182,11 +185,11 @@ function renderMods() {
     row.classList.toggle("disabled", !mod.enabled);
     row.innerHTML = `
       <td class="check"><input type="checkbox" ${mod.enabled ? "checked" : ""} aria-label="Enable ${escapeHtml(mod.name)}"></td>
-      <td>${escapeHtml(mod.name)}</td>
+      <td title="${escapeHtml(mod.name)}">${escapeHtml(mod.name)}</td>
       <td>${escapeHtml(mod.version)}</td>
       <td>${escapeHtml(mod.source)}</td>
       <td class="numeric">${formatBytes(mod.bytes)}</td>
-      <td class="state ${mod.state === "ready" ? "" : "warn"}">${escapeHtml(mod.state)}</td>`;
+      <td class="state ${mod.state === "ready" ? "" : "warn"}">${escapeHtml(mod.state)}${mod.conflict ? ' <span class="badge warn" title="another enabled mod writes the same target">conflict</span>' : ""}</td>`;
     row.querySelector("input").addEventListener("click", (event) => {
       event.stopPropagation();
       toggleMod(mod.id, event.target.checked);
@@ -204,6 +207,21 @@ function renderMods() {
   document.getElementById("storage-detail").textContent =
     `${state.mods.length} mod(s), ${formatBytes(state.totalBytes)} on disk` +
     (state.cacheBytes ? `, download cache ${formatBytes(state.cacheBytes)}` : "");
+  renderPending();
+}
+
+// The checkbox changes the profile, not the game. Saying so on the button is the
+// difference between "nothing happened" and "N changes waiting".
+function renderPending() {
+  const apply = document.getElementById("apply");
+  const pending = state.pending || 0;
+  apply.textContent = pending
+    ? `Apply ${pending} change${pending === 1 ? "" : "s"}`
+    : "Apply profile";
+  apply.disabled = pending === 0;
+  apply.title = pending
+    ? "Write these changes to the game"
+    : "Nothing to apply: the game already has this profile";
 }
 
 function select(id) {
@@ -237,8 +255,7 @@ async function toggleMod(id, enabled) {
   }
   const mod = state.mods.find((item) => item.id === id);
   if (mod) mod.enabled = enabled;
-  renderMods();
-  if (state.selectedId === id) select(id);
+  await load();
 }
 
 document.getElementById("toggle-all").addEventListener("change", async (event) => {
@@ -249,7 +266,33 @@ document.getElementById("toggle-all").addEventListener("change", async (event) =
       await call("enable", { profile: state.profile, id: mod.id, enabled: wanted });
     }
   }
-  renderMods();
+  await load();
+});
+
+// Keyboard is not a decoration: a user coming from another manager expects these.
+document.addEventListener("keydown", (event) => {
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if (event.ctrlKey && event.key.toLowerCase() === "a" && !typing) {
+    event.preventDefault();
+    document.getElementById("toggle-all").click();
+    return;
+  }
+  if (event.ctrlKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    document.getElementById("library-search").focus();
+    return;
+  }
+  if (event.key === "Delete" && state.selectedId && !typing) {
+    event.preventDefault();
+    document.getElementById("remove").click();
+    return;
+  }
+  if (event.key === " " && state.selectedId && !typing) {
+    event.preventDefault();
+    const row = [...rows.querySelectorAll("tr")].find((item) => item.dataset.id === state.selectedId);
+    const box = row && row.querySelector("input[type=checkbox]");
+    if (box) box.click();
+  }
 });
 
 document.getElementById("library-search").addEventListener("input", (event) => {
@@ -652,6 +695,7 @@ async function load() {
     state.profile = data.profile || "Default";
     state.totalBytes = data.total_bytes || 0;
     state.cacheBytes = data.cache_bytes || 0;
+    state.pending = data.pending || 0;
     state.gameFound = Boolean(data.game_found);
     state.manager = data.manager || "";
     if (state.manager) document.getElementById("manager-path").value = state.manager;

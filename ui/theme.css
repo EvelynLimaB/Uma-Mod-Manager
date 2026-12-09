@@ -147,6 +147,20 @@ input, select {
 .mods .check input { min-width: 0; width: 16px; height: 16px; cursor: pointer; }
 .mods .numeric { text-align: right; color: var(--muted); white-space: nowrap; }
 .mods tbody tr.disabled td:not(.check) { opacity: 0.55; }
+/* Long names must not push the table; the full text stays in the title attribute. */
+.mods td { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+.badge.warn { color: var(--warn, #d8a657); }
 
 .empty { color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); padding: 18px; }
 

@@ -80,6 +80,8 @@ pub struct ModRow {
     pub state: String,
     /// Whether the selected profile will install this mod.
     pub enabled: bool,
+    /// Another enabled mod writes to one of the same targets.
+    pub conflict: bool,
     /// Bytes used by the sources and the prepared targets.
     pub bytes: u64,
 }
@@ -90,6 +92,8 @@ pub struct LibrarySummary {
     pub profile: String,
     pub mods: Vec<ModRow>,
     pub total_bytes: u64,
+    /// Targets that would change if the profile were applied now.
+    pub pending: usize,
     /// Whether the game was found, so the interface can offer a first step
     /// instead of a path field the user has to fill by hand.
     pub game_found: bool,
@@ -119,6 +123,27 @@ pub fn library_summary(
         .map(|item| item.enabled.clone())
         .unwrap_or_default();
 
+    // Two enabled mods writing the same target is a decision the user has to make;
+    // marking both rows is cheaper than finding out at Apply.
+    let mut owners: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for record in &records {
+        if !enabled.iter().any(|id| id == &record.id) {
+            continue;
+        }
+        for target in record.files.keys() {
+            owners
+                .entry(target.clone())
+                .or_default()
+                .push(record.id.clone());
+        }
+    }
+    let conflicts: std::collections::BTreeSet<String> = owners
+        .values()
+        .filter(|ids| ids.len() > 1)
+        .flatten()
+        .cloned()
+        .collect();
+
     let mods: Vec<ModRow> = records
         .iter()
         .map(|record| ModRow {
@@ -137,17 +162,20 @@ pub fn library_summary(
                 "ready".to_string()
             },
             enabled: enabled.iter().any(|id| id == &record.id),
+            conflict: conflicts.contains(&record.id),
             bytes: directory_size(&manager.join("sources").join(&record.id))
                 + directory_size(&manager.join("prepared").join(&record.id)),
         })
         .collect();
     let total_bytes = mods.iter().map(|mod_row| mod_row.bytes).sum();
+    let pending = pending_changes(manager, &records, &enabled);
 
     Ok(LibrarySummary {
         profiles: profiles.into_iter().map(|profile| profile.name).collect(),
         profile,
         mods,
         total_bytes,
+        pending,
         // A recorded path is as good as a fresh detection: asking the user to
         // "find the game" after `detect` already recorded it reads as a bug.
         game_found: crate::install_detect::find().is_some() || recorded_dat_path(manager),
@@ -939,8 +967,41 @@ pub fn cache_bytes(manager: &Path) -> u64 {
     directory_size(&manager.join("cache").join("downloads"))
 }
 
-fn directory_size(path: &Path) -> u64 {
-    let mut total = 0u64;
+/// How many targets would change on the next apply: files whose digest differs
+/// from what `active.json` recorded, plus recorded files nothing claims anymore.
+///
+/// This is the number the Apply button shows. Without it, a checkbox looks like it
+/// already did something.
+fn pending_changes(manager: &Path, records: &[claims::Record], enabled: &[String]) -> usize {
+    let active = claims::read_active(manager).unwrap_or_default();
+    let mut pending = 0usize;
+    let mut claimed: Vec<&String> = Vec::new();
+
+    for record in records {
+        if !enabled.iter().any(|id| id == &record.id) {
+            continue;
+        }
+        for (target, sha) in &record.files {
+            claimed.push(target);
+            let already = active
+                .get(target)
+                .map(|current| current.eq_ignore_ascii_case(sha))
+                .unwrap_or(false);
+            if !already {
+                pending += 1;
+            }
+        }
+    }
+    for target in active.keys() {
+        if !claimed.iter().any(|item| *item == target) {
+            // Enabled set no longer claims it: apply will restore it.
+            pending += 1;
+        }
+    }
+    pending
+}
+
+fn directory_size(path: &Path) -> u64 {    let mut total = 0u64;
     let mut pending = vec![path.to_path_buf()];
     while let Some(directory) = pending.pop() {
         let Ok(entries) = fs::read_dir(&directory) else { continue };
@@ -1031,6 +1092,63 @@ mod tests {
     }
 
     #[test]
+    fn pending_counts_what_apply_would_change() {
+        let layout = Layout::new("pending");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{"id": "a", "name": "A", "version": "1",
+                "prepared_path": "x", "files": {"G7/x": "aa"}}]})
+            .to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a"]}]}).to_string(),
+        )
+        .expect("profiles");
+
+        let summary = library_summary(&layout.root, None).expect("summary");
+        assert_eq!(summary.pending, 1, "a file not yet active is pending");
+
+        // The game already holds that digest: nothing to do.
+        fs::write(
+            layout.root.join("active.json"),
+            json!({"version": 2, "files": {"G7/x": {"sha256": "aa"}}}).to_string(),
+        )
+        .expect("active");
+        assert_eq!(library_summary(&layout.root, None).expect("summary").pending, 0);
+
+        // Turning the mod off leaves an active file to restore.
+        set_enabled(&layout.root, "Default", "a", false).expect("disable");
+        assert_eq!(library_summary(&layout.root, None).expect("summary").pending, 1);
+    }
+
+    #[test]
+    fn two_mods_on_one_target_mark_both_rows() {
+        let layout = Layout::new("conflict-rows");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [
+                {"id": "a", "name": "A", "version": "1", "prepared_path": "x", "files": {"G7/same": "aa"}},
+                {"id": "b", "name": "B", "version": "1", "prepared_path": "x", "files": {"G7/same": "bb"}},
+                {"id": "c", "name": "C", "version": "1", "prepared_path": "x", "files": {"75/other": "cc"}}]})
+            .to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a", "b", "c"]}]})
+                .to_string(),
+        )
+        .expect("profiles");
+
+        let summary = library_summary(&layout.root, None).expect("summary");
+        let by_id = |id: &str| summary.mods.iter().find(|row| row.id == id).expect("row").conflict;
+        assert!(by_id("a") && by_id("b"), "both sides of a conflict must be marked");
+        assert!(!by_id("c"), "an unrelated mod is not in conflict");
+    }
+
+    #[test]
     fn default_profile_falls_back_and_prefers_the_first() {
         let layout = Layout::new("default-profile");
         assert_eq!(default_profile(&layout.root), "Default");
@@ -1094,12 +1212,12 @@ mod tests {
         let summary = library_summary(&layout.root, Some("Default")).expect("summary");
         assert!(!summary.mods[0].enabled);
 
-        assert!(matches!(set_enabled(&layout.root, "Nope", "a", true), Err(_)));
-        assert!(matches!(set_enabled(&layout.root, "Default", "ghost", true), Err(_)));
+        assert!(set_enabled(&layout.root, "Nope", "a", true).is_err());
+        assert!(set_enabled(&layout.root, "Default", "ghost", true).is_err());
 
         assert_eq!(create_profile(&layout.root, " Speed ").expect("create"), "Speed");
-        assert!(matches!(create_profile(&layout.root, "Speed"), Err(_)));
-        assert!(matches!(create_profile(&layout.root, "   "), Err(_)));
+        assert!(create_profile(&layout.root, "Speed").is_err());
+        assert!(create_profile(&layout.root, "   ").is_err());
         let summary = library_summary(&layout.root, None).expect("summary");
         assert_eq!(summary.profiles, vec!["Default", "Speed"]);
     }
