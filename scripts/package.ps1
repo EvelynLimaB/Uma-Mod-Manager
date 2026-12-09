@@ -180,7 +180,7 @@ itself is published next to the download. To check:
 Undo
 ----
 Every apply captures the vanilla file first. "Restore vanilla" in the window — or
-`umml restore --dat <path>` — puts every file this manager owns back. The window
+"umml restore --dat <path>" — puts every file this manager owns back. The window
 refuses to write while the game is running, and so does the CLI.
 
 Scope
@@ -216,6 +216,7 @@ Write-Host "sha256: $zipHash"
 if (-not $signed) {
     Write-Host "unsigned: the README explains what Windows may do about it" -ForegroundColor Yellow
 }
+
 
 
 
