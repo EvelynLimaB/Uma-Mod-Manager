@@ -75,6 +75,20 @@ an opinion says so.
 | truncation with tooltip on names and targets | long name shows ellipsis and full text on hover |
 | Discover empty/error states distinct | "nothing found" vs "the provider did not answer" |
 
+## Status after the first slice
+
+| P0 item | status | evidence |
+|---|---|---|
+| `pending` count in the summary | done | `ui_api::pending_changes`, unit test `pending_counts_what_apply_would_change` |
+| Apply reads `Apply N change(s)`, disabled at 0 | done | browser check: label 1 → 2 → 1 with checkbox and Ctrl+A |
+| per-mod conflict flag | done | `two_mods_on_one_target_mark_both_rows`; badge visible in the mock |
+| keyboard shortcuts | done (Ctrl+A, Ctrl+F, Space, Delete) | browser check |
+| truncation with tooltip | done | `theme.css` `.mods td` + `title` on the name cell |
+| visible activity line separate from errors | **not done** | still `#result` |
+
+P1 (restore button, drag & drop, live game pill) and P2 (sort, filters) are
+unchanged and remain the next slice.
+
 ## What this plan deliberately does not do
 
 - No drag-to-reorder: this build has no load order, and inventing one before the
