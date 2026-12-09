@@ -41,9 +41,23 @@ Fixtures: `interrupted-recovery`, `stale-baseline`, `externally-changed`,
 
 ## What the field proved
 
-The first real in-game test installed four bundles and the game hung on the home
-screen (mod authored for an older build; not detectable from the manager). Two
-design flaws were found and fixed:
+On 2026-12-09 the Rust engine did its first real in-game apply, from the window:
+
+```
+installed 7, restored 0, unchanged 8
+active.json        15 files tracked · target 9930b3390fc124bb96c8
+transactions/      empty (committed, no journal left)
+```
+
+The game booted and the mod is visible on the trainer screen. So the whole chain
+— detect, install, prepare, plan, apply, baseline — ran end to end against the
+real 15 GB client and produced an appearance change, not a crash. What the
+screenshot does not prove is that every target rendered (one changed model does
+not prove the other six) or that a race is stable.
+
+The first real in-game test (2026-11-30) was the opposite: four bundles installed
+and the game hung on the home screen, because the mod was authored for an older
+build. Two design flaws were found and fixed then:
 
 1. **Undo was gated on `sha256(meta)`.** The game rewrites `meta` on launch, so
    the restore refused to run exactly when it was needed. Undo is now gated on
