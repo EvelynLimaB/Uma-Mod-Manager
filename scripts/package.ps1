@@ -1,4 +1,4 @@
-# Builds the shippable folder, its checksums, and its zip.
+﻿# Builds the shippable folder, its checksums, and its zip.
 #
 #   pwsh -File scripts/package.ps1
 #   $env:UMML_SIGN_PFX = "C:\certs\umml.pfx"; $env:UMML_SIGN_PASSWORD = "..."
@@ -116,12 +116,18 @@ $signingNote = if ($signed) {
     "Every executable in this package is code-signed and timestamped."
 }
 else {
-    "This build is NOT code-signed. On machines with an aggressive antivirus policy
-Windows may refuse to start it with only `"access denied`". See the section below."
+    "This build is NOT code-signed, and the file name says so: Windows may warn before running it. See the steps below."
 }
 
+# The name says what it is: an unsigned build should not have to be opened to find
+# out. When signing is wired, the suffix disappears on its own. Computed before the
+# README so the text can name the file the user will actually see.
+$label = if ($signed) { "" } else { "-unsigned" }
+$zipName = "umml-$version-windows-x64$label.zip"
+$zip = Join-Path $OutRoot $zipName
+
 $readme = @"
-Uma Mod Manager $version — Windows x64
+Uma Mod Manager $version - Windows x64
 =====================================
 
 A player-side mod manager for Umamusume Pretty Derby (Global).
@@ -150,21 +156,28 @@ Code signing
 ------------
 $signingNote
 
-If Windows refuses the executable, allow it in your antivirus (an exclusion for
-this folder) or build from source; the package is usable either way.
+If Windows shows "Windows protected your PC":
+    More info  ->  Run anyway
+
+If the window does not open at all and the error is only "access denied", an
+antivirus or policy refused the executable. Add an exclusion for this folder, or
+build from source (rust/README.md in the repository).
+
+Verify before running
+---------------------
+SHA256SUMS.txt lists every file in this package, and the hash of the package
+itself is published next to the download. To check:
+
+    Get-FileHash .\$zipName -Algorithm SHA256
+    # compare with the line in SHA256SUMS.txt
+    certutil -hashfile .\umml_ui.exe SHA256
+    # compare with the ui file's line in SHA256SUMS.txt
 
 Undo
 ----
 Every apply captures the vanilla file first. "Restore vanilla" in the window — or
 `umml restore --dat <path>` — puts every file this manager owns back. The window
 refuses to write while the game is running, and so does the CLI.
-
-Checksums
----------
-SHA256SUMS.txt lists every file in this package. Verify before running:
-
-  Get-FileHash umml.exe -Algorithm SHA256
-  Select-String -Path SHA256SUMS.txt -Pattern umml.exe
 
 Scope
 -----
@@ -184,12 +197,12 @@ $hashLines = Get-ChildItem $stage -Recurse -File |
     }
 $hashLines | Set-Content -Path (Join-Path $stage "SHA256SUMS.txt") -Encoding ascii
 
-$zip = Join-Path $OutRoot "umml-$version-windows-x64.zip"
-if (Test-Path $zip) { Remove-Item -Force $zip }
+# Remove packages from earlier runs: a stale zip next to the new one is a trap.
+Get-ChildItem $OutRoot -Filter "umml-*-windows-x64*.zip" -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path $stage -DestinationPath $zip
 
 $zipHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
-$zipName = Split-Path $zip -Leaf
 "$zipHash  $zipName" | Set-Content -Path (Join-Path $OutRoot "SHA256SUMS.txt") -Encoding ascii
 
 Write-Host ""
@@ -199,3 +212,6 @@ Write-Host "sha256: $zipHash"
 if (-not $signed) {
     Write-Host "unsigned: the README explains what Windows may do about it" -ForegroundColor Yellow
 }
+
+
+

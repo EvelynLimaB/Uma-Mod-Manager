@@ -44,6 +44,7 @@ fn main() -> ExitCode {
             | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
             | "inspect" | "update" | "updates" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
+            "--version" | "-V" => command = "version".to_string(),
             "--manager" => {
                 index += 1;
                 manager = arguments.get(index).map(PathBuf::from);
@@ -112,6 +113,10 @@ fn main() -> ExitCode {
     match command.as_str() {
         "help" => {
             print_help(&program_name());
+            ExitCode::SUCCESS
+        }
+        "version" => {
+            println!("umml {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         "launch" => match umml_core::ui_api::launch(&manager, dry_run) {

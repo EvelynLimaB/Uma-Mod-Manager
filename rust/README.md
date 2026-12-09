@@ -28,8 +28,12 @@ writes lives there (sources, prepared, baselines, active.json, logs).
 Packaging (binaries + ui + README in one zip):
 
 ```powershell
-pwsh -File scripts/package.ps1     # dist/umml-<version>-windows-x64.zip
+pwsh -File scripts/package.ps1     # dist/umml-<version>-windows-x64-unsigned.zip
 ```
+
+Until a certificate exists the zip carries an `-unsigned` suffix, and the package
+contains `SHA256SUMS.txt`; the hash of the zip itself is written next to it. With
+`-Sign` and a certificate the suffix disappears (see `docs/SIGNING.md`).
 
 ## Reading order
 

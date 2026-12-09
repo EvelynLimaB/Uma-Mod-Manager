@@ -48,6 +48,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/umml-*-windows-x64.zip
+            dist/umml-*-windows-x64*.zip
             dist/SHA256SUMS.txt
-          generate_release_notes: true
+          # The first paragraph is the part users need before running anything.
+          body: |
+            **This build is not code-signed.** Windows may warn on first run:
+            "More info" → "Run anyway". The file name says `unsigned` for the same
+            reason.
+
+            Verify the download before running:
+            `Get-FileHash <zip> -Algorithm SHA256` and compare with `SHA256SUMS.txt`.
+            The same file lists every executable inside the package.
+
+            Scope: Global server, Windows x64. The window needs WebView2 (already in
+            Windows 10/11). Restore brings the game back to vanilla from the
+            baselines captured on apply.
