@@ -452,7 +452,25 @@ pub fn sanitize_id(value: &str) -> String {
         }
     }
     let trimmed = cleaned.trim_matches(|character| character == '-' || character == '.');
-    trimmed.chars().take(96).collect()
+    let id: String = trimmed.chars().take(96).collect();
+    if id.is_empty() {
+        return id;
+    }
+    // Windows treats these as devices in any directory: `sources\con\x` is not a
+    // folder. The prefix keeps the id stable across re-imports.
+    if is_reserved_device(&id) {
+        return format!("mod-{id}");
+    }
+    id
+}
+
+/// Names Windows refuses as a file or directory, case-insensitively.
+fn is_reserved_device(name: &str) -> bool {
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    RESERVED.iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
 }
 
 fn stamp() -> String {

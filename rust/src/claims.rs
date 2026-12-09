@@ -242,6 +242,17 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
                 .as_ref()
                 .map(|item| item.metadata_fingerprint.trim().to_lowercase())
                 .filter(|value| !value.is_empty());
+            if let Some(previous) = resolution.claims.get(&normalized) {
+                // Two mods editing one asset is a decision, not an order to
+                // resolve by luck. Refuse and name both sides.
+                if previous.mod_id != record.id {
+                    resolution.blockers.push(format!(
+                        "{normalized}: claimed by both {} and {}",
+                        previous.mod_id, record.id
+                    ));
+                }
+                continue;
+            }
             resolution.claims.insert(
                 normalized.clone(),
                 Claim {

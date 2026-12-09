@@ -97,7 +97,7 @@ impl MetadataKey {
         // (66 hex), so requiring exactly 64 would reject the real thing.
         if text.len() < 32
             || text.len() > 192
-            || text.len() % 2 != 0
+            || !text.len().is_multiple_of(2)
             || !text.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(MetaError::InvalidKey(

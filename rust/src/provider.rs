@@ -193,7 +193,7 @@ pub fn download(url: &str, destination: &Path, limit: u64) -> Result<u64, String
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let mut reader = response.body_mut().as_reader();
+    let reader = response.body_mut().as_reader();
     let mut file = std::fs::File::create(destination).map_err(|error| error.to_string())?;
     let copied = std::io::copy(&mut reader.take(limit), &mut file).map_err(|error| error.to_string())?;
     Ok(copied)

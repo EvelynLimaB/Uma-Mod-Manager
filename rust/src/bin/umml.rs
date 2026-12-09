@@ -240,8 +240,8 @@ fn main() -> ExitCode {
                     );
                 } else {
                     println!(
-                        "{:<28} {:>10}  {:>10}  {}",
-                        "mod", "sources", "prepared", "note"
+                        "{:<28} {:>10}  {:>10}  note",
+                        "mod", "sources", "prepared"
                     );
                     for entry in &entries {
                         println!(
@@ -492,8 +492,8 @@ fn main() -> ExitCode {
                         println!("no submission matches \"{query}\"");
                     } else {
                         println!(
-                            "{:<8}  {:<20}  {:>9}  {}",
-                            "id", "author", "downloads", "name"
+                            "{:<8}  {:<20}  {:>9}  name",
+                            "id", "author", "downloads"
                         );
                         for entry in &entries {
                             let downloads = if entry.downloads > 0 {

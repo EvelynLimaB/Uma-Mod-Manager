@@ -204,8 +204,8 @@ fn installdir_matches(manifest: &str, folder: &str) -> bool {
             && line
                 .split('"')
                 .map(str::trim)
-                .filter(|part| !part.is_empty())
-                .next_back()
+                .rev()
+                .find(|part| !part.is_empty())
                 == Some(folder)
     })
 }
