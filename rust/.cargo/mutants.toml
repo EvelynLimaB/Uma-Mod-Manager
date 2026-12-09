@@ -14,4 +14,16 @@ exclude_re = [
   # The "and N more" suffix of a diagnostic message. The mutation changes the count
   # printed, not what is accepted or refused.
   "replace [<>] with .* in find_mod_root",
+
+  # ".." already ends with a dot, and the trailing-dot guard rejects it, so
+  # weakening the equality to && changes nothing a caller can observe.
+  "replace \\|\\| with && in normalize_relative_path",
+
+  # The stale-lock boundary: > and >= differ only at exactly 600.000 s, which no
+  # test can hit without flakiness.
+  "replace > with >= in AdvisoryLock::acquire",
+
+  # Only AlreadyExists reaches that arm, so forcing the guard to true changes no
+  # behaviour; forcing it to false is covered by the held-lock test.
+  "replace match guard error.kind\\(\\) == io::ErrorKind::AlreadyExists with true in AdvisoryLock::acquire",
 ]

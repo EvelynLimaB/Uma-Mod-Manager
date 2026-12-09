@@ -315,10 +315,7 @@ pub fn import_archive_with(
     let result = (|| {
         match extension.as_str() {
             "zip" => extract_zip(archive, &staging, caps)?,
-            "7z" => {
-                sevenz_rust::decompress_file(archive, &staging)
-                    .map_err(|error| ImportError::Archive(error.to_string()))?;
-            }
+            "7z" => extract_sevenz(archive, &staging, caps)?,
             other => return Err(ImportError::UnsupportedArchive(other.to_string())),
         }
         import_folder_with(manager, &staging, id_override, caps)
@@ -327,8 +324,47 @@ pub fn import_archive_with(
     result
 }
 
-fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {
+/// 7z extraction under the same caps as zip, and confined to the staging folder.
+///
+/// The crate applies no limits and does not promise path sanitation, so both are
+/// enforced here, before it writes: a bomb costs a refused import, not a full disk.
+fn extract_sevenz(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {
     let file = fs::File::open(archive)?;
+    let mut entries = 0usize;
+    let mut total = 0u64;
+    let mut failure: Option<ImportError> = None;
+
+    let result = sevenz_rust::decompress_with_extract_fn(file, destination, |entry, _reader, path| {
+        if failure.is_some() {
+            return Ok(false);
+        }
+        entries += 1;
+        total = total.saturating_add(entry.size());
+        if entries > caps.entries {
+            failure = Some(ImportError::TooManyEntries(entries));
+            return Ok(false);
+        }
+        if total > caps.bytes {
+            failure = Some(ImportError::TooLarge(total));
+            return Ok(false);
+        }
+        if !path.starts_with(destination) {
+            failure = Some(ImportError::Archive(format!(
+                "unsafe path in archive: {}",
+                path.display()
+            )));
+            return Ok(false);
+        }
+        Ok(true)
+    });
+
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    result.map_err(|error| ImportError::Archive(error.to_string()))
+}
+
+fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {    let file = fs::File::open(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(|error| ImportError::Archive(error.to_string()))?;
     let mut entries = 0usize;
     let mut total = 0u64;

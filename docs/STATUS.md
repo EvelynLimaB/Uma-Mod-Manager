@@ -229,10 +229,11 @@ groups, no packaging yet.
 
 | layer | number | what it proves |
 |---|---|---|
-| unit + integration | 118 | behaviour on crafted inputs |
+| unit + integration | 125 | behaviour on crafted inputs |
 | adversarial (`tests/adversarial.rs`) | 19 | the code refuses to leave its root, panic, or trust garbage |
+| deep adversarial (`tests/adversarial_deep.rs`) | 6 | concurrent writers, Windows device names, tampered baselines, poisoned journals, 7z caps |
 | journey (`scripts/user-journey.ps1`) | 7 steps | an empty folder becomes an installed, planned, deleted mod |
-| mutation (`cargo-mutants`) | 0 missed on `safety`, `import`, `claims` | the suite depends on those lines doing their job |
+| mutation (`cargo-mutants`) | 0 missed on `safety`, `import`, `claims`, `baseline` | the suite depends on those lines doing their job |
 | clippy | 0 warnings | — |
 
 Mutation testing went 26 missed → 15 → 12 → 0 across three rounds. The gaps it

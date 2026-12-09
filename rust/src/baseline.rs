@@ -164,7 +164,18 @@ impl<'a> VerifiedBaseline<'a> {
 }
 
 /// Restore a verified baseline and confirm the bytes that landed on disk.
+///
+/// The stored payload is checked against its digest **before** the copy: writing
+/// first and complaining afterwards leaves the game file corrupted, which is worse
+/// than refusing.
 pub fn restore(baseline: VerifiedBaseline<'_>, target: &Path) -> io::Result<()> {
+    let stored = sha256_file(baseline.payload())?;
+    if stored != baseline.digest().as_str() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "stored baseline does not match its digest; nothing was written",
+        ));
+    }
     atomic_copy_file(baseline.payload(), target)?;
     let restored = sha256_file(target)?;
     if restored != baseline.digest().as_str() {
@@ -187,6 +198,14 @@ mod tests {
         fs::create_dir_all(dat).expect("dat");
         fs::write(meta, format!("meta-{name}")).expect("meta");
         DeploymentScope::current(dat, meta).expect("scope")
+    }
+
+    #[test]
+    fn the_digest_and_its_error_always_print_something() {
+        assert_eq!(Sha256Hex::parse(VALID).expect("valid").to_string(), VALID);
+        let invalid = Sha256Hex::parse("not-a-digest").expect_err("invalid");
+        let text = invalid.to_string();
+        assert!(!text.trim().is_empty(), "an invalid digest explains nothing");
     }
 
     #[test]

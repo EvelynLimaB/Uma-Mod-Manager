@@ -188,6 +188,9 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
 
     let target_region = if region.is_empty() { profile.region.clone() } else { region.to_string() };
     let mut resolution = Resolution { profile: profile.name.clone(), ..Resolution::default() };
+    // Target keys compared case-insensitively: Windows writes `G7/X` and `g7/x` to
+    // the same file, so two claims that differ only in case are one claim.
+    let mut owners: BTreeMap<String, (String, String)> = BTreeMap::new();
 
     for mod_id in &profile.enabled {
         let Some(record) = records.iter().find(|item| &item.id == mod_id) else {
@@ -243,17 +246,23 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
                 .as_ref()
                 .map(|item| item.metadata_fingerprint.trim().to_lowercase())
                 .filter(|value| !value.is_empty());
-            if let Some(previous) = resolution.claims.get(&normalized) {
+            let folded = normalized.to_lowercase();
+            if let Some((previous_target, previous_mod)) = owners.get(&folded) {
                 // Two mods editing one asset is a decision, not an order to
                 // resolve by luck. Refuse and name both sides.
-                if previous.mod_id != record.id {
+                if previous_mod != &record.id {
                     resolution.blockers.push(format!(
-                        "{normalized}: claimed by both {} and {}",
-                        previous.mod_id, record.id
+                        "{normalized}: claimed by both {previous_mod} and {}",
+                        record.id
+                    ));
+                } else if previous_target != &normalized {
+                    resolution.blockers.push(format!(
+                        "{normalized}: claimed twice in different case ({previous_target} and {normalized})"
                     ));
                 }
                 continue;
             }
+            owners.insert(folded, (normalized.clone(), record.id.clone()));
             resolution.claims.insert(
                 normalized.clone(),
                 Claim {

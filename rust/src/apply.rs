@@ -39,6 +39,8 @@ pub enum ApplyError {
     Baseline(String),
     /// The profile cannot be applied: blockers explained.
     Blocked(String),
+    /// Another apply or restore is already running on this library.
+    Busy(String),
 }
 
 impl fmt::Display for ApplyError {
@@ -48,6 +50,7 @@ impl fmt::Display for ApplyError {
             Self::Recovery(error) => write!(formatter, "{error}"),
             Self::Baseline(message) => formatter.write_str(message),
             Self::Blocked(message) => write!(formatter, "profile is blocked: {message}"),
+            Self::Busy(message) => formatter.write_str(message),
         }
     }
 }
@@ -56,7 +59,11 @@ impl std::error::Error for ApplyError {}
 
 impl From<io::Error> for ApplyError {
     fn from(error: io::Error) -> Self {
-        Self::Io(error)
+        if error.kind() == io::ErrorKind::WouldBlock {
+            Self::Busy(error.to_string())
+        } else {
+            Self::Io(error)
+        }
     }
 }
 
@@ -345,6 +352,12 @@ pub fn apply_claims(
 
     let scope = crate::scope::DeploymentScope::current(dat, metadata)?;
     let target = scope.target().clone();
+
+    // One writer at a time: the UI and the CLI can both be open, and a double
+    // click must not interleave two transactions over the same files.
+    let _guard = crate::safety::AdvisoryLock::acquire(
+        &manager.join("locks").join("apply.lock"),
+    )?;
 
     // A package that declares which game version it was built for is checked
     // before anything is written. Undeclared packages are not accused.

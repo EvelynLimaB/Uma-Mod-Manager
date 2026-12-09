@@ -92,6 +92,14 @@ pub fn normalize_relative_path(raw: &str) -> Result<String, SafetyError> {
         if segment == "." || segment == ".." {
             return Err(SafetyError::Traversal);
         }
+        // Windows strips a trailing dot or space, so `.. ` would become `..` after
+        // the check above passed. A device name is not a file in any directory.
+        if segment.ends_with('.') || segment.ends_with(' ') {
+            return Err(SafetyError::Traversal);
+        }
+        if is_device_name(segment) {
+            return Err(SafetyError::NotAFile);
+        }
         segments.push(segment);
     }
     if segments.is_empty() {
@@ -112,6 +120,83 @@ pub fn path_under(root: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
         path.push(segment);
     }
     Ok(path)
+}
+
+/// Whether a path segment names a Windows device (`CON`, `NUL`, `COM1`…).
+///
+/// `CON.txt` opens the console device too, so the check is on the part before the
+/// first dot.
+fn is_device_name(segment: &str) -> bool {
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let stem = segment.split('.').next().unwrap_or(segment);
+    RESERVED.iter().any(|name| stem.eq_ignore_ascii_case(name))
+}
+
+/// An exclusive advisory lock: one writer at a time per scope.
+///
+/// Created with `create_new`, so the check and the claim are one operation. A lock
+/// older than ten minutes is taken over: a crashed process must not brick the
+/// manager forever.
+#[derive(Debug)]
+pub struct AdvisoryLock {
+    path: std::path::PathBuf,
+}
+
+impl AdvisoryLock {
+    /// Seconds after which a lock is assumed abandoned by a crashed process.
+    const STALE_AFTER: u64 = 600;
+
+    pub fn acquire(path: &std::path::Path) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        // Claim first, ask later: `create_new` is the atomic operation, so the
+        // common path is also the one a test can exercise.
+        match Self::create(path) {
+            Ok(lock) => Ok(lock),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let holder = fs::read_to_string(path).unwrap_or_default();
+                let stale = fs::metadata(path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|modified| modified.elapsed().ok())
+                    .map(|age| age.as_secs() > Self::STALE_AFTER)
+                    .unwrap_or(false);
+                if !stale {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        format!(
+                            "another operation is running (lock held by {})",
+                            holder.trim()
+                        ),
+                    ));
+                }
+                // The holder is gone; take it over once.
+                let _ = fs::remove_file(path);
+                Self::create(path).map_err(|_| {
+                    io::Error::new(io::ErrorKind::WouldBlock, "another operation started first")
+                })
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn create(path: &std::path::Path) -> io::Result<Self> {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+        use std::io::Write;
+        let _ = writeln!(file, "{}", std::process::id());
+        Ok(Self { path: path.to_path_buf() })
+    }
+}
+
+impl Drop for AdvisoryLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 /// Read a UTF-8 text file, ignoring a leading byte-order mark.
@@ -291,6 +376,38 @@ mod tests {
             let text = variant.to_string();
             assert!(!text.trim().is_empty(), "{variant:?} has no message");
             assert!(text.len() > 10, "{variant:?} message is too vague: {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_stale_lock_is_taken_over_and_a_fresh_one_is_respected() {
+        let root = std::env::temp_dir().join(format!("umml-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let path = root.join("apply.lock");
+
+        let held = AdvisoryLock::acquire(&path).expect("first");
+        let blocked = AdvisoryLock::acquire(&path);
+        assert!(blocked.is_err(), "a second lock was granted");
+        let message = blocked.unwrap_err().to_string();
+        assert!(message.contains("another operation"), "{message}");
+        drop(held);
+
+        // A lock whose file is an hour old belongs to a process that is gone.
+        fs::write(&path, "1234").expect("lock file");
+        let file = fs::OpenOptions::new().write(true).open(&path).expect("open");
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+            .expect("backdate");
+        drop(file);
+        AdvisoryLock::acquire(&path).expect("a stale lock must be taken over");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_reserved_device_name_is_not_a_path() {
+        for raw in ["con", "CON.txt", "a/nul/b", "com3"] {
+            assert!(normalize_relative_path(raw).is_err(), "accepted {raw:?}");
         }
     }
 
