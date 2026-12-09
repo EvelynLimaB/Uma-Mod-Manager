@@ -61,6 +61,34 @@ window.__ummlReply = (payload) => {
   }
 };
 
+// A stand-in bridge for automated checks: `index.html?mock=1` exercises the page
+// logic (buttons, rendering, error paths) without the native window. It is gated
+// by the query parameter and never active in the app.
+if (new URLSearchParams(location.search).has("mock")) {
+  const entries = [
+    { id: 638345, name: "dad rudolf glasses on", author: "tatara_hisoka", downloads: 0, category: "Skins" },
+    { id: 697659, name: "Sukumizu Bikini Bottom Style", author: "Shibiko", downloads: 0, category: "Skins" },
+  ];
+  window.ipc = {
+    postMessage(raw) {
+      const request = JSON.parse(raw);
+      let data = {};
+      if (request.cmd === "library_summary") {
+        data = { profiles: ["Default", "Vanilla"], mods: fallbackMods };
+      } else if (request.cmd === "discover") {
+        data = entries;
+      } else if (request.cmd === "install") {
+        data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
+      } else if (request.cmd === "plan") {
+        data = { profile: "Default", claims: [{ target: "3G/x", mod_id: "dad-rudolf", version: "0" }], blockers: [] };
+      } else if (request.cmd === "settings_get") {
+        data = { dat_path: "D:/SteamLibrary/.../dat" };
+      }
+      setTimeout(() => window.__ummlReply({ id: request.id, ok: true, data }), 50);
+    },
+  };
+}
+
 const rows = document.getElementById("mod-rows");
 const profilePill = document.getElementById("profile-pill");
 
@@ -125,13 +153,42 @@ async function loadDiscover() {
       <h3>${escapeHtml(entry.name)}</h3>
       <p class="meta">${escapeHtml(entry.author)} · ${escapeHtml(entry.category)}</p>
       <p class="meta">${entry.downloads > 0 ? `${entry.downloads} downloads` : "downloads not hydrated"} · id ${entry.id}</p>
-      <div class="card-actions"><button class="button" disabled>Install (not wired yet)</button></div>`;
+      <div class="card-actions">
+        <button class="button primary" data-install="${entry.id}">Install</button>
+      </div>`;
     list.appendChild(card);
   }
 }
 
 document.getElementById("discover-search").addEventListener("click", loadDiscover);
 document.getElementById("discover-refresh").addEventListener("click", loadDiscover);
+
+// One handler for every card, so cards rendered later keep working.
+document.getElementById("discover-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-install]");
+  if (!button) return;
+  const id = Number(button.dataset.install);
+  const card = button.closest(".card");
+  button.disabled = true;
+  button.textContent = "installing…";
+  const response = await call("install", { id });
+  if (!response || !response.ok) {
+    button.disabled = false;
+    button.textContent = "Install";
+    const note = document.createElement("p");
+    note.className = "meta";
+    note.textContent = `failed: ${response ? response.error : "no bridge"}`;
+    card.appendChild(note);
+    return;
+  }
+  const data = response.data;
+  button.textContent = "installed";
+  const note = document.createElement("p");
+  note.className = "meta";
+  note.textContent = `${data.id} v${data.version} — ${data.targets} target(s)`;
+  card.appendChild(note);
+  await load();
+});
 
 document.getElementById("profile-select").addEventListener("change", (event) => {
   profilePill.textContent = `Profile: ${event.target.value}`;

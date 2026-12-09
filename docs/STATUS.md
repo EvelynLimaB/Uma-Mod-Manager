@@ -74,6 +74,8 @@ Commands:
 cargo test --manifest-path rust/Cargo.toml
 cargo run --manifest-path rust/Cargo.toml --bin fixture_runner -- fixtures/<name>
 rust\target\release\umml.exe selftest --manager "$env:LOCALAPPDATA\UMML Manager"
+rust\target\release\umml.exe discover
+rust\target\release\umml.exe install 638345 --manager <dir>
 rust\target\release\umml.exe plan  --manager "$env:LOCALAPPDATA\UMML Manager" --profile Default --region global
 rust\target\release\umml.exe apply --manager ... --profile ... --dat ... --meta ...
 ```

@@ -4,23 +4,25 @@
 //! local HTTP server: no port, no token, no page from another origin able to
 //! reach the app. Files are served from the `ui/` directory and confined to it.
 //!
-//! The page talks to the core through `window.ipc.postMessage`. The dispatcher
-//! itself lives in `umml_core::ui_bridge`, so the whole command surface is
-//! audited without opening a window.
+//! Commands run on a worker thread and come back as an event, so a download never
+//! freezes the window.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use umml_core::ui_bridge;
 use wry::http::{header::CONTENT_TYPE, Response};
-use wry::{WebView, WebViewBuilder};
+use wry::WebViewBuilder;
+
+enum UserEvent {
+    /// A finished command, ready to be evaluated in the page.
+    Reply(String),
+}
 
 fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or_default() {
@@ -70,15 +72,13 @@ fn main() -> wry::Result<()> {
         .map(PathBuf::from)
         .unwrap_or_else(default_manager);
 
-    let event_loop = EventLoop::new();
+    let event_loop: EventLoop<UserEvent> = EventLoopBuilder::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("Uma Mod Manager")
         .with_inner_size(LogicalSize::new(1100.0, 720.0))
         .build(&event_loop)
         .expect("window");
-
-    let webview_slot: Rc<RefCell<Option<WebView>>> = Rc::new(RefCell::new(None));
-    let slot_for_ipc = Rc::clone(&webview_slot);
 
     let served = root.clone();
     let webview = WebViewBuilder::new()
@@ -101,26 +101,40 @@ fn main() -> wry::Result<()> {
             }
         })
         .with_ipc_handler(move |request| {
+            // A download can take a while; never block the window on it.
             let body = request.body().clone();
-            let response = ui_bridge::handle(Path::new(&manager), &body);
-            if let Some(webview) = slot_for_ipc.borrow().as_ref() {
-                let script = format!("window.__ummlReply({response});");
-                let _ = webview.evaluate_script(&script);
-            }
+            let manager = manager.clone();
+            let proxy = proxy.clone();
+            std::thread::spawn(move || {
+                let response = ui_bridge::handle(Path::new(&manager), &body);
+                let command = body.chars().take(80).collect::<String>();
+                let failed = response.contains("\"ok\":false");
+                eprintln!(
+                    "ipc {}{}",
+                    command,
+                    if failed {
+                        format!(" -> {}", &response[..response.len().min(200)])
+                    } else {
+                        " -> ok".to_string()
+                    }
+                );
+                let _ = proxy.send_event(UserEvent::Reply(response));
+            });
         })
         .with_url("umml://localhost/index.html")
         .build(&window)?;
 
-    *webview_slot.borrow_mut() = Some(webview);
-    // The page may have asked before the slot existed; tell it we are ready.
-    if let Some(webview) = webview_slot.borrow().as_ref() {
-        let _ = webview.evaluate_script("window.__ummlBoot && window.__ummlBoot();");
-    }
-
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
-            *control_flow = ControlFlow::Exit;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                *control_flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(UserEvent::Reply(response)) => {
+                let script = format!("window.__ummlReply({response});");
+                let _ = webview.evaluate_script(&script);
+            }
+            _ => {}
         }
     });
 }
