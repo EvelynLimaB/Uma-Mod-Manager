@@ -22,6 +22,10 @@ use wry::WebViewBuilder;
 enum UserEvent {
     /// A finished command, ready to be evaluated in the page.
     Reply(String),
+    /// A file dropped on the window, to import off the UI thread.
+    Import(PathBuf),
+    /// A page notification (no pending promise behind it).
+    Notify(String),
 }
 
 /// Append one command and its outcome where a user can read them.
@@ -128,6 +132,7 @@ The window is the graphical interface. For the command line, run `umml help`."
 
     let event_loop: EventLoop<UserEvent> = EventLoopBuilder::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let loop_manager = manager.clone();
     let window = WindowBuilder::new()
         .with_title("Uma Mod Manager")
         .with_inner_size(LogicalSize::new(1100.0, 720.0))
@@ -154,11 +159,25 @@ The window is the graphical interface. For the command line, run `umml help`."
                 Err(error) => respond(500, "text/plain", error.to_string().into_bytes()),
             }
         })
-        .with_ipc_handler(move |request| {
+        .with_drag_drop_handler({
+            let drag_proxy = proxy.clone();
+            move |event| {
+                if let wry::DragDropEvent::Drop { paths, .. } = event {
+                    for path in paths {
+                        let _ = drag_proxy.send_event(UserEvent::Import(path));
+                    }
+                }
+                // Block the OS default so a dropped file does not navigate the page.
+                true
+            }
+        })
+        .with_ipc_handler({
+            let ipc_proxy = proxy.clone();
+            move |request| {
             // A download can take a while; never block the window on it.
             let body = request.body().clone();
             let manager = manager.clone();
-            let proxy = proxy.clone();
+            let proxy = ipc_proxy.clone();
             std::thread::spawn(move || {
                 let response = ui_bridge::handle(Path::new(&manager), &body);
                 let command = body.chars().take(80).collect::<String>();
@@ -177,6 +196,7 @@ The window is the graphical interface. For the command line, run `umml help`."
                 log_line(Path::new(&manager), &body, &response);
                 let _ = proxy.send_event(UserEvent::Reply(response));
             });
+            }
         })
         .with_url("umml://localhost/index.html")
         .build(&window)?;
@@ -190,6 +210,25 @@ The window is the graphical interface. For the command line, run `umml help`."
             Event::UserEvent(UserEvent::Reply(response)) => {
                 let script = format!("window.__ummlReply({response});");
                 let _ = webview.evaluate_script(&script);
+            }
+            Event::UserEvent(UserEvent::Import(path)) => {
+                // Same command surface as the buttons, so the drop is logged and
+                // validated exactly like a click.
+                let manager = loop_manager.clone();
+                let proxy = proxy.clone();
+                std::thread::spawn(move || {
+                    let request = serde_json::json!({
+                        "id": 0,
+                        "cmd": "import",
+                        "args": {"path": path.to_string_lossy()},
+                    });
+                    let reply = ui_bridge::handle(&manager, &request.to_string());
+                    let notify = serde_json::json!({"action": "import", "reply": serde_json::from_str::<serde_json::Value>(&reply).unwrap_or(serde_json::Value::Null)});
+                    let _ = proxy.send_event(UserEvent::Notify(notify.to_string()));
+                });
+            }
+            Event::UserEvent(UserEvent::Notify(text)) => {
+                let _ = webview.evaluate_script(&format!("window.__ummlNotify({text});"));
             }
             _ => {}
         }

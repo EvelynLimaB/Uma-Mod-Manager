@@ -17,6 +17,7 @@ let state = {
   cacheBytes: 0,
   pending: 0,
   activeTargets: 0,
+  running: false,
   gameFound: false,
   manager: "",
   dat: "",
@@ -134,12 +135,13 @@ if (new URLSearchParams(location.search).has("mock")) {
         };
       } else if (request.cmd === "apply") {
         data = { installed: 4, restored: 0, unchanged: 0 };
+      } else if (request.cmd === "status") {
+        data = { running: state.running, active_targets: state.mods.filter((mod) => mod.enabled).length };
       } else if (request.cmd === "restore") {
         window.__lastRestore = request.args || {};
         data = { restored: 2, installed: 0, unchanged: 0, recovered: 0 };
       } else if (request.cmd === "usage") {
-        data = [{ id: "orphan", sources_bytes: 1024, prepared_bytes: 2048, registered: false }];
-      } else if (request.cmd === "clean") {
+        data = [{ id: "orphan", sources_bytes: 1024, prepared_bytes: 2048, registered: false }];      } else if (request.cmd === "clean") {
         data = { removed: 1, freed_bytes: 3072 };
       } else if (request.cmd === "profile_create") {
         state.profiles.push(request.args.name);
@@ -272,7 +274,34 @@ function select(id) {
 
 function resultText(message) {
   document.getElementById("result").textContent = message;
+  logLine(message);
 }
+
+// One line per action, kept short: the footer says what just happened, the list
+// remembers the last twenty things so a failure is not overwritten by the next one.
+function logLine(message) {
+  const list = document.getElementById("activity-list");
+  if (!list || !message) return;
+  const item = document.createElement("li");
+  item.textContent = `${new Date().toLocaleTimeString()} · ${message}`;
+  list.prepend(item);
+  while (list.children.length > 20) list.lastChild.remove();
+}
+
+// The page is told about things it did not ask for, such as a dropped file.
+window.__ummlNotify = (payload) => {
+  if (!payload) return;
+  if (payload.action === "import") {
+    const reply = payload.reply || {};
+    if (reply.ok) {
+      const data = reply.data || {};
+      resultText(`imported ${data.id} — ${data.targets} target(s), ${data.unmapped} unmapped`);
+    } else {
+      resultText(`import failed: ${reply.error || "unknown error"}`);
+    }
+    load();
+  }
+};
 
 async function toggleMod(id, enabled) {
   const response = await call("enable", { profile: state.profile, id, enabled });
@@ -786,6 +815,24 @@ async function load() {
 
 window.__ummlBoot = load;
 load();
+
+// The game can be started outside the manager; the pill should not lie for long.
+async function refreshStatus() {
+  const response = await call("status");
+  if (!response || !response.ok) return;
+  const running = Boolean(response.data.running);
+  const pill = document.getElementById("game-pill");
+  if (running) pill.textContent = "game running";
+  else pill.textContent = state.gameFound ? "game found" : "game not found";
+
+  const play = document.getElementById("play");
+  play.disabled = running;
+  play.textContent = running ? "Game running" : "▶ Play";
+  play.title = running ? "Close the game before applying or restoring" : "Launch the game through Steam";
+}
+
+setInterval(refreshStatus, 5000);
+setTimeout(refreshStatus, 1200);
 // In a plain browser there is no bridge; still render the fallback so the page is
 // not blank while a developer looks at it.
 setTimeout(() => {

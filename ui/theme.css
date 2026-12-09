@@ -182,6 +182,18 @@ input, select {
 .inline { display: flex; align-items: center; gap: 10px; }
 .footer-left, .footer-right { display: flex; align-items: center; gap: 10px; }
 
+.activity { margin-top: 18px; }
+.activity summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+#activity-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  max-height: 180px;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+#activity-list li { margin: 2px 0; }
+
 .details {
   background: var(--panel);
   border: 1px solid var(--line);
