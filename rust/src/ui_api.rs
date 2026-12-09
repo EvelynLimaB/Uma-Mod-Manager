@@ -477,6 +477,12 @@ pub fn updates(manager: &Path) -> Result<Vec<AvailableUpdate>, UiError> {
         let Ok(files) = crate::provider::files(submission) else {
             continue;
         };
+        // A submission with several files is a choice, not a version: the highest
+        // file id may be a different variant. Those are updated from the catalogue
+        // card, where the picker asks.
+        if files.len() != 1 {
+            continue;
+        }
         let Some(latest) = files.iter().max_by_key(|file| file.id) else {
             continue;
         };
