@@ -8,7 +8,7 @@
 //! right": the prepared cache produced by the Python build is the oracle.
 
 use crate::bundle::{asset_bundle_name, BundleError};
-use crate::meta::{Metadata, MetaError};
+use crate::meta::{MetaError, Metadata};
 use crate::safety::{atomic_write, path_under, SafetyError};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -90,8 +90,9 @@ pub struct PreparedBundle {
 /// Decode one source bundle. Nothing is written.
 pub fn decode_bundle(source: &Path, metadata: &Metadata) -> Result<PreparedBundle, PrepareError> {
     let mut bytes = fs::read(source)?;
-    let asset_name = asset_bundle_name(&bytes)?
-        .ok_or_else(|| PrepareError::Bundle(BundleError::Read("no AssetBundle object".to_string())))?;
+    let asset_name = asset_bundle_name(&bytes)?.ok_or_else(|| {
+        PrepareError::Bundle(BundleError::Read("no AssetBundle object".to_string()))
+    })?;
     let entry = metadata
         .entry(&asset_name)?
         .ok_or_else(|| PrepareError::Unmapped(asset_name.clone()))?;
@@ -209,6 +210,9 @@ mod tests {
         assert_eq!(prepared.target, "3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI");
         assert_eq!(prepared.bytes.len(), expected.len());
         assert_eq!(prepared.sha256, sha256_hex(&expected));
-        assert_eq!(prepared.bytes, expected, "decoded bytes differ from the reference");
+        assert_eq!(
+            prepared.bytes, expected,
+            "decoded bytes differ from the reference"
+        );
     }
 }

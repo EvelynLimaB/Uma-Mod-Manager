@@ -23,10 +23,7 @@ struct Room {
 
 impl Room {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "umml-red-{name}-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("umml-red-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("root");
         Self { root }
@@ -133,10 +130,18 @@ fn zip_with(room: &Room, name: &str, entries: &[(&str, &[u8])]) -> PathBuf {
 fn red_zip_entries_that_climb_out_are_refused() {
     let room = Room::new("zip-slip");
     let manager = room.manager();
-    for entry in ["../evil.txt", "a/../../evil.txt", "C:/evil.txt", "..\\evil.txt"] {
+    for entry in [
+        "../evil.txt",
+        "a/../../evil.txt",
+        "C:/evil.txt",
+        "..\\evil.txt",
+    ] {
         let archive = zip_with(&room, "evil.zip", &[(entry, b"payload")]);
         let result = import_archive(&manager, &archive, None);
-        assert!(result.is_err(), "imported an archive entry outside the root: {entry:?}");
+        assert!(
+            result.is_err(),
+            "imported an archive entry outside the root: {entry:?}"
+        );
         assert!(
             !room.root.join("evil.txt").exists(),
             "wrote outside the library through {entry:?}"
@@ -149,7 +154,10 @@ fn red_manifest_with_a_hostile_id_is_sanitised() {
     let room = Room::new("hostile-id");
     let manager = room.manager();
     let id = sanitize_id("../../evil");
-    assert!(!id.contains('/') && !id.contains('\\') && id != "..", "unsafe id: {id:?}");
+    assert!(
+        !id.contains('/') && !id.contains('\\') && id != "..",
+        "unsafe id: {id:?}"
+    );
 
     // The same through a real import: the destination must stay inside sources/.
     room.write("mod/setting.json", br#"{"id":"../../evil","version":"1"}"#);
@@ -188,7 +196,13 @@ fn red_a_manifest_that_is_not_json_is_an_error_not_a_panic() {
 
 #[test]
 fn red_a_bad_key_is_refused_without_panicking() {
-    for raw in ["", "zz", "abc", "c753a5e8f5f78294f7fef57df4a14ff", "not-hex-at-all"] {
+    for raw in [
+        "",
+        "zz",
+        "abc",
+        "c753a5e8f5f78294f7fef57df4a14ff",
+        "not-hex-at-all",
+    ] {
         assert!(MetadataKey::parse(raw).is_err(), "accepted key {raw:?}");
     }
 }
@@ -198,11 +212,15 @@ fn red_metadata_on_a_file_that_is_not_a_database() {
     use umml_core::meta::Metadata;
     let room = Room::new("not-a-db");
     let path = room.write("meta", b"this is not sqlite, encrypted or otherwise");
-    let key = MetadataKey::parse("c753a5e8f5f78294f7fef57df4a14ffbf9a896cea1d4e09947e0d904e7fde8eaf0")
-        .expect("key");
+    let key =
+        MetadataKey::parse("c753a5e8f5f78294f7fef57df4a14ffbf9a896cea1d4e09947e0d904e7fde8eaf0")
+            .expect("key");
     let error = Metadata::open(&path, &key).expect_err("must not open");
     let message = error.to_string().to_lowercase();
-    assert!(message.contains("key") || message.contains("database"), "{message}");
+    assert!(
+        message.contains("key") || message.contains("database"),
+        "{message}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -242,7 +260,10 @@ fn red_invalid_registry_is_reported_not_panicked() {
     assert!(claims::load_records(&manager).is_err());
     // The command surface must survive it too.
     let reply = umml_core::ui_bridge::handle(&manager, r#"{"id":1,"cmd":"library_summary"}"#);
-    assert!(reply.contains("\"ok\":true"), "summary panicked or failed: {reply}");
+    assert!(
+        reply.contains("\"ok\":true"),
+        "summary panicked or failed: {reply}"
+    );
 }
 
 #[test]
@@ -284,12 +305,18 @@ fn red_enable_and_delete_refuse_ids_that_are_paths() {
     for id in ["../../x", "..", "a/b", "C:\\x"] {
         let request = format!(r#"{{"id":1,"cmd":"delete","args":{{"id":"{id}"}}}}"#);
         let reply = umml_core::ui_bridge::handle(&manager, &request);
-        assert!(reply.contains("\"ok\":false"), "delete accepted {id:?}: {reply}");
+        assert!(
+            reply.contains("\"ok\":false"),
+            "delete accepted {id:?}: {reply}"
+        );
         let enable = format!(
             r#"{{"id":2,"cmd":"enable","args":{{"profile":"Default","id":"{id}","enabled":true}}}}"#
         );
         let reply = umml_core::ui_bridge::handle(&manager, &enable);
-        assert!(reply.contains("\"ok\":false"), "enable accepted {id:?}: {reply}");
+        assert!(
+            reply.contains("\"ok\":false"),
+            "enable accepted {id:?}: {reply}"
+        );
     }
     assert!(!manager.join("x").exists());
 }
@@ -422,7 +449,11 @@ fn red_two_mods_claiming_one_target_is_a_blocker_not_a_silent_winner() {
 #[test]
 fn red_target_id_is_stable_across_path_spelling() {
     let room = Room::new("target");
-    let dat = room.root.join("UmamusumePrettyDerby_Data").join("Persistent").join("dat");
+    let dat = room
+        .root
+        .join("UmamusumePrettyDerby_Data")
+        .join("Persistent")
+        .join("dat");
     fs::create_dir_all(&dat).expect("dat");
 
     let first = TargetId::of_path(&dat).expect("id");

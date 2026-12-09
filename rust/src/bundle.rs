@@ -93,7 +93,9 @@ mod tests {
     #[test]
     fn strips_a_variant_suffix() {
         assert_eq!(
-            strip_variant("sourceresources/3d/chara/head/chr1017_00/materials/mtl_chr1017_00_hair.a"),
+            strip_variant(
+                "sourceresources/3d/chara/head/chr1017_00/materials/mtl_chr1017_00_hair.a"
+            ),
             "sourceresources/3d/chara/head/chr1017_00/materials/mtl_chr1017_00_hair"
         );
         assert_eq!(strip_variant("shader.a"), "shader");

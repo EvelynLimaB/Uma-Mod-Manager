@@ -221,7 +221,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-detect-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-detect-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).expect("root");
             Self { root }
@@ -262,7 +263,10 @@ mod tests {
 
         let empty = layout.root.join("empty").join(GAME_FOLDER);
         fs::create_dir_all(empty.join(DATA_FOLDER).join("Persistent")).expect("empty");
-        assert!(inspect(&empty, "test").is_none(), "without dat there is no install");
+        assert!(
+            inspect(&empty, "test").is_none(),
+            "without dat there is no install"
+        );
     }
 
     #[test]

@@ -109,7 +109,11 @@ impl std::error::Error for StaleBaseline {}
 
 impl Baseline {
     pub fn capture(scope: DeploymentScope, digest: Sha256Hex, payload: PathBuf) -> Self {
-        Self { scope, digest, payload }
+        Self {
+            scope,
+            digest,
+            payload,
+        }
     }
 
     pub fn scope(&self) -> &DeploymentScope {
@@ -205,7 +209,10 @@ mod tests {
         assert_eq!(Sha256Hex::parse(VALID).expect("valid").to_string(), VALID);
         let invalid = Sha256Hex::parse("not-a-digest").expect_err("invalid");
         let text = invalid.to_string();
-        assert!(!text.trim().is_empty(), "an invalid digest explains nothing");
+        assert!(
+            !text.trim().is_empty(),
+            "an invalid digest explains nothing"
+        );
     }
 
     #[test]
@@ -225,7 +232,10 @@ mod tests {
         let non_hex = "z".repeat(64);
         let short = &VALID[..63];
         for candidate in ["", "abc", short, too_long.as_str(), non_hex.as_str()] {
-            assert!(Sha256Hex::parse(candidate).is_err(), "accepted {candidate:?}");
+            assert!(
+                Sha256Hex::parse(candidate).is_err(),
+                "accepted {candidate:?}"
+            );
         }
     }
 
@@ -237,7 +247,8 @@ mod tests {
 
     #[test]
     fn a_baseline_cannot_be_restored_against_another_installation() {
-        let root = std::env::temp_dir().join(format!("umml-baseline-target-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("umml-baseline-target-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let captured = scope("a", &root.join("a/dat"), &root.join("a/meta"));
         let live = scope("b", &root.join("b/dat"), &root.join("b/meta"));
@@ -256,7 +267,8 @@ mod tests {
 
     #[test]
     fn a_baseline_captured_before_a_patch_cannot_be_restored_after_it() {
-        let root = std::env::temp_dir().join(format!("umml-baseline-version-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("umml-baseline-version-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let dat = root.join("dat");
         let meta = root.join("meta");
@@ -272,7 +284,10 @@ mod tests {
         let after = DeploymentScope::current(&dat, &meta).expect("scope");
 
         let error = baseline.verify(&after).err().expect("must be stale");
-        assert!(error.to_string().contains("different game version"), "got {error}");
+        assert!(
+            error.to_string().contains("different game version"),
+            "got {error}"
+        );
         assert_eq!(error.captured_target, error.live_target);
 
         let _ = fs::remove_dir_all(&root);
@@ -280,7 +295,8 @@ mod tests {
 
     #[test]
     fn a_verified_baseline_restores_and_checks_the_bytes() {
-        let root = std::env::temp_dir().join(format!("umml-baseline-restore-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("umml-baseline-restore-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("root");
         let dat = root.join("dat");
@@ -305,7 +321,8 @@ mod tests {
 
     #[test]
     fn restore_refuses_a_payload_that_does_not_match_the_digest() {
-        let root = std::env::temp_dir().join(format!("umml-baseline-tampered-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("umml-baseline-tampered-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("root");
         let dat = root.join("dat");

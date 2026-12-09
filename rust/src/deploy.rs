@@ -123,7 +123,11 @@ pub fn paths(manager: &Path, relative: &str) -> Result<BaselinePaths, DeployErro
         .unwrap_or_else(|| "baseline".to_string());
     let digest = payload.with_file_name(format!("{name}.umml-sha256"));
     let marker = payload.with_file_name(format!("{name}.umml-missing"));
-    Ok(BaselinePaths { payload, digest, marker })
+    Ok(BaselinePaths {
+        payload,
+        digest,
+        marker,
+    })
 }
 
 /// Capture the vanilla bytes of `relative` once. Never overwrites an existing
@@ -244,7 +248,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str, metadata: &[u8]) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-deploy-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-deploy-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let manager = root.join("manager");
             let dat = root.join("game").join("Persistent").join("dat");
@@ -252,7 +257,12 @@ mod tests {
             fs::create_dir_all(&manager).expect("manager");
             fs::create_dir_all(&dat).expect("dat");
             fs::write(&meta, metadata).expect("meta");
-            Self { root, manager, dat, meta }
+            Self {
+                root,
+                manager,
+                dat,
+                meta,
+            }
         }
 
         fn scope(&self) -> DeploymentScope {
@@ -299,8 +309,7 @@ mod tests {
 
         fs::write(&target, b"modified").expect("mod");
         assert_eq!(
-            restore(&layout.manager, scope.target(), "dd/recover", &target, None)
-                .expect("restore"),
+            restore(&layout.manager, scope.target(), "dd/recover", &target, None).expect("restore"),
             BaselineOutcome::Restored
         );
         assert_eq!(fs::read(&target).expect("read"), b"vanilla");
@@ -329,7 +338,10 @@ mod tests {
             Some(&installed),
         )
         .expect_err("must refuse");
-        assert!(error.to_string().contains("changed outside the manager"), "got {error}");
+        assert!(
+            error.to_string().contains("changed outside the manager"),
+            "got {error}"
+        );
         assert_eq!(
             fs::read(&target).expect("read"),
             b"new-vanilla-after-patch",
@@ -377,12 +389,19 @@ mod tests {
         fs::create_dir_all(payload.parent().expect("parent")).expect("dir");
         fs::write(&payload, b"old-vanilla").expect("payload");
         let legacy = json!({"version": 1, "sha256": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"});
-        fs::write(payload.with_file_name("recover.umml-sha256"), legacy.to_string()).expect("digest");
+        fs::write(
+            payload.with_file_name("recover.umml-sha256"),
+            legacy.to_string(),
+        )
+        .expect("digest");
 
         let scope = layout.scope();
         let error = restore(&layout.manager, scope.target(), "dd/recover", &target, None)
             .expect_err("must refuse a legacy baseline");
-        assert!(matches!(error, DeployError::InvalidDocument(_)), "got {error}");
+        assert!(
+            matches!(error, DeployError::InvalidDocument(_)),
+            "got {error}"
+        );
     }
 
     #[test]
@@ -396,8 +415,7 @@ mod tests {
         fs::write(&target, b"created-by-mod").expect("mod");
 
         assert_eq!(
-            restore(&layout.manager, scope.target(), "dd/recover", &target, None)
-                .expect("restore"),
+            restore(&layout.manager, scope.target(), "dd/recover", &target, None).expect("restore"),
             BaselineOutcome::Removed
         );
         assert!(!target.exists());

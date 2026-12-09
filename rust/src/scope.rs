@@ -52,8 +52,8 @@ impl DeploymentScope {
     pub fn current(dat: &Path, metadata: &Path) -> Result<Self, ScopeError> {
         let target = TargetId::of_path(dat)?;
         let digest = sha256_file(metadata)?;
-        let metadata = Sha256Hex::parse(&digest)
-            .map_err(|error| ScopeError::Invariant(error.to_string()))?;
+        let metadata =
+            Sha256Hex::parse(&digest).map_err(|error| ScopeError::Invariant(error.to_string()))?;
         Ok(Self { target, metadata })
     }
 
@@ -77,7 +77,11 @@ impl DeploymentScope {
 
 impl fmt::Debug for DeploymentScope {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "DeploymentScope({}, {})", self.target, self.metadata)
+        write!(
+            formatter,
+            "DeploymentScope({}, {})",
+            self.target, self.metadata
+        )
     }
 }
 
@@ -95,7 +99,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str, metadata: &[u8]) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-scope-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-scope-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let dat = root.join("game").join("Persistent").join("dat");
             let meta = root.join("meta");
@@ -116,7 +121,10 @@ mod tests {
         let layout = Layout::new("current", b"meta-v1");
         let scope = DeploymentScope::current(&layout.dat, &layout.meta).expect("scope");
         assert_eq!(scope.target().as_str().len(), 20);
-        assert_eq!(scope.metadata().as_str(), sha256_file(&layout.meta).expect("hash"));
+        assert_eq!(
+            scope.metadata().as_str(),
+            sha256_file(&layout.meta).expect("hash")
+        );
     }
 
     #[test]

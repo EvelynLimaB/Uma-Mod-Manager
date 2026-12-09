@@ -57,7 +57,10 @@ fn red_a_second_apply_is_refused_while_one_holds_the_lock() {
         "a second writer was allowed while the lock was held: {attempt:?}"
     );
     let message = attempt.unwrap_err().to_string().to_lowercase();
-    assert!(message.contains("operation") || message.contains("lock"), "{message}");
+    assert!(
+        message.contains("operation") || message.contains("lock"),
+        "{message}"
+    );
 
     drop(held);
     // And with the lock released the same call goes through.
@@ -171,7 +174,10 @@ fn blue_a_tampered_baseline_is_detected_and_nothing_is_written() {
     fs::write(baseline.join("x"), b"tampered").expect("tamper");
 
     let attempt = ui_api::restore(&manager, &dat, &meta);
-    assert!(attempt.is_err(), "a tampered baseline was restored: {attempt:?}");
+    assert!(
+        attempt.is_err(),
+        "a tampered baseline was restored: {attempt:?}"
+    );
     assert_eq!(
         fs::read(&live).expect("read"),
         b"mod bytes",
@@ -191,7 +197,9 @@ fn blue_a_poisoned_journal_cannot_write_outside_the_game() {
     fs::write(dat.join("dd").join("x"), b"mod").expect("live");
 
     let target = umml_core::target::TargetId::of_path(&dat).expect("target");
-    let transaction = manager.join("transactions").join(format!("apply-{}-001", target.as_str()));
+    let transaction = manager
+        .join("transactions")
+        .join(format!("apply-{}-001", target.as_str()));
     fs::create_dir_all(transaction.join("snapshots")).expect("transaction");
     fs::write(
         transaction.join("journal.json"),
@@ -210,7 +218,10 @@ fn blue_a_poisoned_journal_cannot_write_outside_the_game() {
     .expect("journal");
 
     let attempt = ui_api::restore(&manager, &dat, &meta);
-    assert!(attempt.is_err(), "a poisoned journal was applied: {attempt:?}");
+    assert!(
+        attempt.is_err(),
+        "a poisoned journal was applied: {attempt:?}"
+    );
     assert!(
         !room.root.join("escape.bin").exists(),
         "recovery wrote outside the game folder"
@@ -242,10 +253,16 @@ fn red_sevenz_obeys_the_entry_cap() {
         &manager,
         &archive,
         None,
-        Caps { entries: 2, bytes: u64::MAX },
+        Caps {
+            entries: 2,
+            bytes: u64::MAX,
+        },
     );
     assert!(
-        matches!(attempt, Err(umml_core::import::ImportError::TooManyEntries(_))),
+        matches!(
+            attempt,
+            Err(umml_core::import::ImportError::TooManyEntries(_))
+        ),
         "7z extraction ignored the entry cap: {attempt:?}"
     );
 }

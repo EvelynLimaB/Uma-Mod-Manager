@@ -30,7 +30,10 @@ pub struct Caps {
 
 impl Default for Caps {
     fn default() -> Self {
-        Self { entries: MAX_ENTRIES, bytes: MAX_BYTES }
+        Self {
+            entries: MAX_ENTRIES,
+            bytes: MAX_BYTES,
+        }
     }
 }
 
@@ -53,7 +56,10 @@ pub enum ImportError {
     /// The manifest has no usable id.
     MissingId(PathBuf),
     /// This exact id and version already exists in the library.
-    AlreadyImported { id: String, version: String },
+    AlreadyImported {
+        id: String,
+        version: String,
+    },
     TooManyEntries(usize),
     TooLarge(u64),
     UnsupportedArchive(String),
@@ -74,10 +80,16 @@ impl fmt::Display for ImportError {
                 "{id} version {version} is already in the library; imports are immutable"
             ),
             Self::TooManyEntries(count) => {
-                write!(formatter, "the mod has {count} entries, above the {MAX_ENTRIES} limit")
+                write!(
+                    formatter,
+                    "the mod has {count} entries, above the {MAX_ENTRIES} limit"
+                )
             }
             Self::TooLarge(bytes) => {
-                write!(formatter, "the mod is {bytes} bytes, above the {MAX_BYTES} limit")
+                write!(
+                    formatter,
+                    "the mod is {bytes} bytes, above the {MAX_BYTES} limit"
+                )
             }
             Self::UnsupportedArchive(extension) => {
                 write!(formatter, "unsupported archive type: {extension}")
@@ -129,7 +141,12 @@ pub fn import_folder_with(
 
     let declared = id_override
         .map(str::to_string)
-        .or_else(|| manifest.get("id").and_then(Value::as_str).map(str::to_string))
+        .or_else(|| {
+            manifest
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         // Legacy UMML packages carry `setting.json` without an id; the folder name
         // is the id there, which is what the reference build does too.
         .or_else(|| {
@@ -163,14 +180,20 @@ pub fn import_folder_with(
     fs::create_dir_all(&destination)?;
     copy_tree(&root, &destination, caps)?;
 
-    let imported = ImportedMod { id, name, version, source_path: destination };
+    let imported = ImportedMod {
+        id,
+        name,
+        version,
+        source_path: destination,
+    };
     register(manager, &imported)?;
     Ok(imported)
 }
 
 /// Add the imported version to the registry. The reference build does the same,
 /// and without it the mod exists on disk but cannot be resolved.
-fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {    let path = manager.join("mods.json");
+fn register(manager: &Path, imported: &ImportedMod) -> Result<(), ImportError> {
+    let path = manager.join("mods.json");
     let mut document: Value = if path.is_file() {
         serde_json::from_str(&read_text(&path)?)?
     } else {
@@ -264,7 +287,12 @@ pub fn adopt_sources(manager: &Path) -> Result<Vec<ImportedMod>, ImportError> {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "0".to_string());
 
-        let imported = ImportedMod { id, name, version, source_path: root };
+        let imported = ImportedMod {
+            id,
+            name,
+            version,
+            source_path: root,
+        };
         register(manager, &imported)?;
         adopted.push(imported);
     }
@@ -308,9 +336,7 @@ pub fn import_archive_with(
         .map(|value| value.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
 
-    let staging = manager
-        .join("cache")
-        .join(format!("import-{}", stamp()));
+    let staging = manager.join("cache").join(format!("import-{}", stamp()));
     fs::create_dir_all(&staging)?;
     let result = (|| {
         match extension.as_str() {
@@ -334,29 +360,30 @@ fn extract_sevenz(archive: &Path, destination: &Path, caps: Caps) -> Result<(), 
     let mut total = 0u64;
     let mut failure: Option<ImportError> = None;
 
-    let result = sevenz_rust::decompress_with_extract_fn(file, destination, |entry, _reader, path| {
-        if failure.is_some() {
-            return Ok(false);
-        }
-        entries += 1;
-        total = total.saturating_add(entry.size());
-        if entries > caps.entries {
-            failure = Some(ImportError::TooManyEntries(entries));
-            return Ok(false);
-        }
-        if total > caps.bytes {
-            failure = Some(ImportError::TooLarge(total));
-            return Ok(false);
-        }
-        if !path.starts_with(destination) {
-            failure = Some(ImportError::Archive(format!(
-                "unsafe path in archive: {}",
-                path.display()
-            )));
-            return Ok(false);
-        }
-        Ok(true)
-    });
+    let result =
+        sevenz_rust::decompress_with_extract_fn(file, destination, |entry, _reader, path| {
+            if failure.is_some() {
+                return Ok(false);
+            }
+            entries += 1;
+            total = total.saturating_add(entry.size());
+            if entries > caps.entries {
+                failure = Some(ImportError::TooManyEntries(entries));
+                return Ok(false);
+            }
+            if total > caps.bytes {
+                failure = Some(ImportError::TooLarge(total));
+                return Ok(false);
+            }
+            if !path.starts_with(destination) {
+                failure = Some(ImportError::Archive(format!(
+                    "unsafe path in archive: {}",
+                    path.display()
+                )));
+                return Ok(false);
+            }
+            Ok(true)
+        });
 
     if let Some(error) = failure {
         return Err(error);
@@ -364,8 +391,10 @@ fn extract_sevenz(archive: &Path, destination: &Path, caps: Caps) -> Result<(), 
     result.map_err(|error| ImportError::Archive(error.to_string()))
 }
 
-fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {    let file = fs::File::open(archive)?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|error| ImportError::Archive(error.to_string()))?;
+fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), ImportError> {
+    let file = fs::File::open(archive)?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|error| ImportError::Archive(error.to_string()))?;
     let mut entries = 0usize;
     let mut total = 0u64;
     for index in 0..zip.len() {
@@ -373,9 +402,9 @@ fn extract_zip(archive: &Path, destination: &Path, caps: Caps) -> Result<(), Imp
             .by_index(index)
             .map_err(|error| ImportError::Archive(error.to_string()))?;
         // `enclosed_name` refuses `..` and absolute paths.
-        let name = entry
-            .enclosed_name()
-            .ok_or_else(|| ImportError::Archive(format!("unsafe path in archive: {}", entry.name())))?;
+        let name = entry.enclosed_name().ok_or_else(|| {
+            ImportError::Archive(format!("unsafe path in archive: {}", entry.name()))
+        })?;
         let relative = name.to_string_lossy().replace('\\', "/");
         let relative = match normalize_relative_path(&relative) {
             Ok(value) => value,
@@ -496,8 +525,7 @@ fn find_mod_root(folder: &Path) -> Result<PathBuf, ImportError> {
         String::new()
     };
 
-    let installer = names.len() == 1
-        && names[0].to_ascii_lowercase().ends_with(".exe");
+    let installer = names.len() == 1 && names[0].to_ascii_lowercase().ends_with(".exe");
     Err(ImportError::NotAMod(if names.is_empty() {
         "the package is empty".to_string()
     } else if installer {
@@ -539,10 +567,12 @@ pub fn sanitize_id(value: &str) -> String {
 /// Names Windows refuses as a file or directory, case-insensitively.
 fn is_reserved_device(name: &str) -> bool {
     const RESERVED: [&str; 22] = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
     ];
-    RESERVED.iter().any(|reserved| name.eq_ignore_ascii_case(reserved))
+    RESERVED
+        .iter()
+        .any(|reserved| name.eq_ignore_ascii_case(reserved))
 }
 
 fn stamp() -> String {
@@ -564,7 +594,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-import-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-import-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let manager = root.join("manager");
             fs::create_dir_all(&manager).expect("manager");
@@ -596,7 +627,8 @@ mod tests {
         );
         layout.write("mod/assets/one.bundle", b"payload");
 
-        let imported = import_folder(&layout.manager, &layout.root.join("mod"), None).expect("import");
+        let imported =
+            import_folder(&layout.manager, &layout.root.join("mod"), None).expect("import");
         assert_eq!(imported.id, "dad-rudolf");
         assert_eq!(imported.name, "Dad Rudolf");
         assert_eq!(imported.version, "1.0.0");
@@ -667,11 +699,14 @@ mod tests {
     fn a_single_file_that_is_not_an_exe_is_not_called_an_installer() {
         let layout = Layout::new("single-txt");
         layout.write("pkg/readme.txt", b"hello");
-        let error = import_folder(&layout.manager, &layout.root.join("pkg"), None)
-            .expect_err("not a mod");
+        let error =
+            import_folder(&layout.manager, &layout.root.join("pkg"), None).expect_err("not a mod");
         let message = error.to_string();
         assert!(!message.contains("installer"), "wrong diagnosis: {message}");
-        assert!(message.contains("readme.txt"), "must name what it found: {message}");
+        assert!(
+            message.contains("readme.txt"),
+            "must name what it found: {message}"
+        );
     }
 
     #[test]
@@ -686,9 +721,15 @@ mod tests {
             &layout.manager,
             &layout.root.join("mod"),
             None,
-            Caps { entries: 2, bytes: u64::MAX },
+            Caps {
+                entries: 2,
+                bytes: u64::MAX,
+            },
         );
-        assert!(matches!(result, Err(ImportError::TooManyEntries(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::TooManyEntries(_))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -701,9 +742,15 @@ mod tests {
             &layout.manager,
             &layout.root.join("mod"),
             None,
-            Caps { entries: 100, bytes: 10 },
+            Caps {
+                entries: 100,
+                bytes: 10,
+            },
         );
-        assert!(matches!(result, Err(ImportError::TooLarge(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::TooLarge(_))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -715,7 +762,8 @@ mod tests {
             let mut zip = zip::ZipWriter::new(file);
             let options = zip::write::SimpleFileOptions::default();
             for index in 0..3 {
-                zip.start_file(format!("f{index}.bin"), options).expect("entry");
+                zip.start_file(format!("f{index}.bin"), options)
+                    .expect("entry");
             }
             zip.finish().expect("finish");
         }
@@ -724,9 +772,15 @@ mod tests {
             &layout.manager,
             &archive,
             None,
-            Caps { entries: 2, bytes: u64::MAX },
+            Caps {
+                entries: 2,
+                bytes: u64::MAX,
+            },
         );
-        assert!(matches!(result, Err(ImportError::TooManyEntries(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::TooManyEntries(_))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -747,9 +801,15 @@ mod tests {
             &layout.manager,
             &archive,
             None,
-            Caps { entries: 100, bytes: 10 },
+            Caps {
+                entries: 100,
+                bytes: 10,
+            },
         );
-        assert!(matches!(result, Err(ImportError::TooLarge(_))), "{result:?}");
+        assert!(
+            matches!(result, Err(ImportError::TooLarge(_))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -763,9 +823,15 @@ mod tests {
             &layout.manager,
             &layout.root.join("mod"),
             None,
-            Caps { entries: 2, bytes: u64::MAX },
+            Caps {
+                entries: 2,
+                bytes: u64::MAX,
+            },
         );
-        assert!(result.is_ok(), "an import exactly at the cap was refused: {result:?}");
+        assert!(
+            result.is_ok(),
+            "an import exactly at the cap was refused: {result:?}"
+        );
     }
 
     #[test]
@@ -791,7 +857,10 @@ mod tests {
             bytes: (manifest.len() + payload.len()) as u64,
         };
         let result = import_archive_with(&layout.manager, &archive, None, exact);
-        assert!(result.is_ok(), "an archive exactly at the caps was refused: {result:?}");
+        assert!(
+            result.is_ok(),
+            "an archive exactly at the caps was refused: {result:?}"
+        );
     }
 
     #[test]
@@ -803,7 +872,10 @@ mod tests {
             .expect_err("an installer is not a mod");
         let message = error.to_string();
         assert!(message.contains("Windows installer"), "{message}");
-        assert!(!message.contains("import-"), "must not name the temporary folder: {message}");
+        assert!(
+            !message.contains("import-"),
+            "must not name the temporary folder: {message}"
+        );
     }
 
     #[test]
@@ -830,7 +902,10 @@ mod tests {
         }
 
         let result = import_archive(&layout.manager, &archive, None);
-        assert!(matches!(result, Err(ImportError::Archive(_))), "got {result:?}");
+        assert!(
+            matches!(result, Err(ImportError::Archive(_))),
+            "got {result:?}"
+        );
         assert!(!layout.root.join("escaped.txt").exists());
     }
 
@@ -841,11 +916,18 @@ mod tests {
         {
             let file = fs::File::create(&archive).expect("zip");
             let mut zip = zip::ZipWriter::new(file);
-            zip.start_file("mod/umml-mod.json", zip::write::SimpleFileOptions::default())
-                .expect("start");
-            zip.write_all(br#"{"id":"zipmod","version":"3"}"#).expect("write");
-            zip.start_file("mod/assets/a.bundle", zip::write::SimpleFileOptions::default())
-                .expect("start");
+            zip.start_file(
+                "mod/umml-mod.json",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .expect("start");
+            zip.write_all(br#"{"id":"zipmod","version":"3"}"#)
+                .expect("write");
+            zip.start_file(
+                "mod/assets/a.bundle",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .expect("start");
             zip.write_all(b"payload").expect("write");
             zip.finish().expect("finish");
         }

@@ -16,7 +16,10 @@ use std::path::{Path, PathBuf};
 pub enum RecoveryError {
     Io(io::Error),
     /// The journal is missing, unreadable, invalid, or belongs to another target.
-    Journal { path: PathBuf, message: String },
+    Journal {
+        path: PathBuf,
+        message: String,
+    },
     /// A snapshot no longer matches the digest the journal recorded.
     SnapshotMismatch {
         relative: String,
@@ -24,9 +27,15 @@ pub enum RecoveryError {
         found: String,
     },
     /// The restored bytes do not match the digest the journal recorded.
-    TargetMismatch { relative: String, expected: String },
+    TargetMismatch {
+        relative: String,
+        expected: String,
+    },
     /// The active state exists but cannot be read, so recovery is unsafe.
-    StateUnreadable { path: PathBuf, message: String },
+    StateUnreadable {
+        path: PathBuf,
+        message: String,
+    },
 }
 
 impl fmt::Display for RecoveryError {
@@ -34,9 +43,17 @@ impl fmt::Display for RecoveryError {
         match self {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Journal { path, message } => {
-                write!(formatter, "unreadable journal {}: {message}", path.display())
+                write!(
+                    formatter,
+                    "unreadable journal {}: {message}",
+                    path.display()
+                )
             }
-            Self::SnapshotMismatch { relative, expected, found } => write!(
+            Self::SnapshotMismatch {
+                relative,
+                expected,
+                found,
+            } => write!(
                 formatter,
                 "recovery snapshot hash mismatch for {relative}: expected {expected}, found {found}"
             ),
@@ -45,7 +62,11 @@ impl fmt::Display for RecoveryError {
                 "recovery target verification failed for {relative}: expected {expected}"
             ),
             Self::StateUnreadable { path, message } => {
-                write!(formatter, "unreadable active state {}: {message}", path.display())
+                write!(
+                    formatter,
+                    "unreadable active state {}: {message}",
+                    path.display()
+                )
             }
         }
     }
@@ -61,7 +82,10 @@ impl From<io::Error> for RecoveryError {
 
 impl From<crate::safety::SafetyError> for RecoveryError {
     fn from(error: crate::safety::SafetyError) -> Self {
-        Self::Io(io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))
+        Self::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            error.to_string(),
+        ))
     }
 }
 
@@ -179,7 +203,11 @@ fn active_state_records(state: &Path, transaction: &Path) -> Result<bool, Recove
 fn rollback(snapshots: &Path, dat: &Path, journal: &Journal) -> Result<(), RecoveryError> {
     for (relative, entry) in &journal.manifest {
         let target = path_under(dat, relative)?;
-        let Some(expected) = entry.sha256.as_ref().map(|digest| digest.as_str().to_string()) else {
+        let Some(expected) = entry
+            .sha256
+            .as_ref()
+            .map(|digest| digest.as_str().to_string())
+        else {
             return Err(RecoveryError::Journal {
                 path: snapshots.to_path_buf(),
                 message: format!("snapshot entry for {relative} records no digest"),
@@ -219,8 +247,8 @@ fn rollback(snapshots: &Path, dat: &Path, journal: &Journal) -> Result<(), Recov
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::journal::{SnapshotEntry, JOURNAL_VERSION};
     use crate::baseline::Sha256Hex;
+    use crate::journal::{SnapshotEntry, JOURNAL_VERSION};
     use std::collections::BTreeMap;
 
     struct Layout {
@@ -233,7 +261,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-recovery-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-recovery-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let dat = root.join("game").join("Persistent").join("dat");
             let transactions = root.join("manager").join("transactions");
@@ -241,15 +270,28 @@ mod tests {
             fs::create_dir_all(&dat).expect("dat");
             fs::create_dir_all(&transactions).expect("transactions");
             let target = TargetId::from_canonical(&dat.to_string_lossy());
-            Self { root, dat, transactions, state, target }
+            Self {
+                root,
+                dat,
+                transactions,
+                state,
+                target,
+            }
         }
 
-        fn transaction(&self, phase: JournalPhase, entries: BTreeMap<String, SnapshotEntry>, snapshots: &[(&str, &[u8])]) -> PathBuf {
+        fn transaction(
+            &self,
+            phase: JournalPhase,
+            entries: BTreeMap<String, SnapshotEntry>,
+            snapshots: &[(&str, &[u8])],
+        ) -> PathBuf {
             let name = format!("apply-{}-interrupted", self.target.as_str());
             let directory = self.transactions.join(&name);
             fs::create_dir_all(&directory).expect("transaction");
             for (relative, payload) in snapshots {
-                let path = directory.join("snapshots").join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+                let path = directory
+                    .join("snapshots")
+                    .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
                 fs::create_dir_all(path.parent().expect("parent")).expect("snapshot dir");
                 fs::write(&path, payload).expect("snapshot");
             }
@@ -296,10 +338,19 @@ mod tests {
 
         let mut manifest = BTreeMap::new();
         manifest.insert("dd/recover".to_string(), entry(true, BEFORE_SHA));
-        let directory = layout.transaction(JournalPhase::Applying, manifest, &[("dd/recover", BEFORE.as_bytes())]);
+        let directory = layout.transaction(
+            JournalPhase::Applying,
+            manifest,
+            &[("dd/recover", BEFORE.as_bytes())],
+        );
 
-        let report = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target)
-            .expect("recovery");
+        let report = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        )
+        .expect("recovery");
 
         assert_eq!(report.recovered, 1);
         assert_eq!(fs::read(&target_file).expect("read"), BEFORE.as_bytes());
@@ -315,8 +366,13 @@ mod tests {
 
         let directory = layout.transaction(JournalPhase::Snapshotting, BTreeMap::new(), &[]);
 
-        let report = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target)
-            .expect("recovery");
+        let report = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        )
+        .expect("recovery");
 
         assert_eq!(report.recovered, 1);
         assert_eq!(fs::read(&target_file).expect("read"), b"untouched");
@@ -348,8 +404,12 @@ mod tests {
         )
         .expect("journal");
 
-        let result =
-            recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target);
+        let result = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        );
 
         assert!(matches!(result, Err(RecoveryError::Journal { .. })));
     }
@@ -363,11 +423,19 @@ mod tests {
             .join(format!("apply-{}-interrupted", foreign.as_str()));
         fs::create_dir_all(&directory).expect("dir");
 
-        let report = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target)
-            .expect("recovery");
+        let report = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        )
+        .expect("recovery");
 
         assert_eq!(report.recovered, 0);
-        assert!(directory.exists(), "another target's transaction was removed");
+        assert!(
+            directory.exists(),
+            "another target's transaction was removed"
+        );
     }
 
     #[test]
@@ -375,21 +443,40 @@ mod tests {
         let layout = Layout::new("tampered");
         let mut manifest = BTreeMap::new();
         manifest.insert("dd/recover".to_string(), entry(true, BEFORE_SHA));
-        layout.transaction(JournalPhase::Applying, manifest, &[("dd/recover", b"tampered")]);
+        layout.transaction(
+            JournalPhase::Applying,
+            manifest,
+            &[("dd/recover", b"tampered")],
+        );
 
-        let result = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target);
+        let result = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        );
 
-        assert!(matches!(result, Err(RecoveryError::SnapshotMismatch { .. })));
+        assert!(matches!(
+            result,
+            Err(RecoveryError::SnapshotMismatch { .. })
+        ));
     }
 
     #[test]
     fn refuses_an_unreadable_journal() {
         let layout = Layout::new("unreadable");
-        let directory = layout.transactions.join(format!("apply-{}-broken", layout.target.as_str()));
+        let directory = layout
+            .transactions
+            .join(format!("apply-{}-broken", layout.target.as_str()));
         fs::create_dir_all(&directory).expect("dir");
         fs::write(directory.join("journal.json"), b"not json").expect("journal");
 
-        let result = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target);
+        let result = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        );
 
         assert!(matches!(result, Err(RecoveryError::Journal { .. })));
     }
@@ -402,13 +489,27 @@ mod tests {
         fs::write(&target_file, b"created-by-mod").expect("target");
 
         let mut manifest = BTreeMap::new();
-        manifest.insert("dd/recover".to_string(), entry(false, "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"));
+        manifest.insert(
+            "dd/recover".to_string(),
+            entry(
+                false,
+                "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511",
+            ),
+        );
         layout.transaction(JournalPhase::Applying, manifest, &[]);
 
-        let report = recover_incomplete_transactions(&layout.transactions, &layout.state, &layout.dat, &layout.target)
-            .expect("recovery");
+        let report = recover_incomplete_transactions(
+            &layout.transactions,
+            &layout.state,
+            &layout.dat,
+            &layout.target,
+        )
+        .expect("recovery");
 
         assert_eq!(report.recovered, 1);
-        assert!(!target_file.exists(), "file created by the mod was not removed");
+        assert!(
+            !target_file.exists(),
+            "file created by the mod was not removed"
+        );
     }
 }

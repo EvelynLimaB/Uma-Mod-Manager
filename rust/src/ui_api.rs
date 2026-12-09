@@ -110,10 +110,7 @@ pub struct LibrarySummary {
 
 /// What the Library screen shows: profiles, the selected one, and every imported
 /// mod with its state and whether that profile installs it.
-pub fn library_summary(
-    manager: &Path,
-    requested: Option<&str>,
-) -> Result<LibrarySummary, UiError> {
+pub fn library_summary(manager: &Path, requested: Option<&str>) -> Result<LibrarySummary, UiError> {
     let records = claims::load_records(manager).unwrap_or_default();
     let profiles = claims::load_profiles(manager).unwrap_or_default();
 
@@ -130,7 +127,8 @@ pub fn library_summary(
 
     // Two enabled mods writing the same target is a decision the user has to make;
     // marking both rows is cheaper than finding out at Apply.
-    let mut owners: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    let mut owners: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
     for record in &records {
         if !enabled.iter().any(|id| id == &record.id) {
             continue;
@@ -175,7 +173,9 @@ pub fn library_summary(
         .collect();
     let total_bytes = mods.iter().map(|mod_row| mod_row.bytes).sum();
     let pending = pending_changes(manager, &records, &enabled);
-    let active_targets = claims::read_active(manager).map(|active| active.len()).unwrap_or(0);
+    let active_targets = claims::read_active(manager)
+        .map(|active| active.len())
+        .unwrap_or(0);
 
     Ok(LibrarySummary {
         profiles: profiles.into_iter().map(|profile| profile.name).collect(),
@@ -196,7 +196,12 @@ pub fn library_summary(
 fn recorded_dat_path(manager: &Path) -> bool {
     settings_get(manager)
         .ok()
-        .and_then(|settings| settings.get("dat_path").and_then(Value::as_str).map(str::to_string))
+        .and_then(|settings| {
+            settings
+                .get("dat_path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .filter(|path| !path.is_empty())
         .map(|path| Path::new(&path).exists())
         .unwrap_or(false)
@@ -239,12 +244,8 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
             "the game folder is not known. Run `detect`, or set the paths in Settings.".to_string(),
         )
     })?;
-    let exe = find_game_exe(&game).ok_or_else(|| {
-        UiError::Invalid(format!(
-            "no game executable in {}",
-            game.display()
-        ))
-    })?;
+    let exe = find_game_exe(&game)
+        .ok_or_else(|| UiError::Invalid(format!("no game executable in {}", game.display())))?;
     let app_id = crate::install_detect::steam_app_id(&game);
     let via = if app_id.is_some() { "steam" } else { "exe" };
 
@@ -285,7 +286,11 @@ fn game_root(manager: &Path) -> Option<PathBuf> {
     }
     let dat = settings.get("dat_path").and_then(Value::as_str)?;
     // `<game>/UmamusumePrettyDerby_Data/Persistent/dat`
-    Path::new(dat).parent()?.parent()?.parent().map(Path::to_path_buf)
+    Path::new(dat)
+        .parent()?
+        .parent()?
+        .parent()
+        .map(Path::to_path_buf)
 }
 
 /// Prefer the game's own executable; reject the uninstaller.
@@ -398,7 +403,10 @@ fn update_package(
             .iter()
             .find(|record| record.id == imported.id)
             .ok_or_else(|| {
-                UiError::Invalid(format!("the staged package did not register {}", imported.id))
+                UiError::Invalid(format!(
+                    "the staged package did not register {}",
+                    imported.id
+                ))
             })?;
 
         commit_update(
@@ -408,8 +416,14 @@ fn update_package(
                 name: imported.name.clone(),
                 version: imported.version.clone(),
                 files: staged.files.clone(),
-                sources: scratch.join("sources").join(&imported.id).join(&imported.version),
-                prepared: scratch.join("prepared").join(&imported.id).join(&imported.version),
+                sources: scratch
+                    .join("sources")
+                    .join(&imported.id)
+                    .join(&imported.version),
+                prepared: scratch
+                    .join("prepared")
+                    .join(&imported.id)
+                    .join(&imported.version),
                 submission: origin.map(|(submission, _)| submission),
                 file_id: origin.map(|(_, file_id)| file_id),
             },
@@ -520,7 +534,8 @@ struct StagedUpdate {
 fn commit_update(manager: &Path, staged: &StagedUpdate) -> Result<UpdateReport, UiError> {
     // Parse before touching the disk: a broken registry must not move anything.
     let registry = manager.join("mods.json");
-    let current = read_text(&registry).unwrap_or_else(|_| "{\"version\":2,\"mods\":[]}".to_string());
+    let current =
+        read_text(&registry).unwrap_or_else(|_| "{\"version\":2,\"mods\":[]}".to_string());
     let mut document: Value = serde_json::from_str(&current)?;
     document
         .get_mut("mods")
@@ -581,7 +596,11 @@ fn commit_update(manager: &Path, staged: &StagedUpdate) -> Result<UpdateReport, 
             "source_path".to_string(),
             json!(sources_target.to_string_lossy()),
         );
-        let provider = if staged.submission.is_some() { "gamebanana" } else { "local" };
+        let provider = if staged.submission.is_some() {
+            "gamebanana"
+        } else {
+            "local"
+        };
         record.insert(
             "source".to_string(),
             json!({
@@ -632,7 +651,11 @@ fn library_id_for(manager: &Path, source: &Path) -> Option<String> {
 
 /// A directory name that is free under `root`, derived from the version.
 fn unique_version_dir(root: &Path, version: &str) -> String {
-    let base = if version.trim().is_empty() { "0" } else { version };
+    let base = if version.trim().is_empty() {
+        "0"
+    } else {
+        version
+    };
     let mut candidate = base.to_string();
     let mut suffix = 2;
     while root.join(&candidate).exists() {
@@ -676,7 +699,10 @@ pub fn detect(manager: &Path) -> Result<DetectReport, UiError> {
     };
 
     let existing = settings_get(manager).unwrap_or_else(|_| json!({}));
-    let recorded_meta = existing.get("meta_path").and_then(Value::as_str).unwrap_or("");
+    let recorded_meta = existing
+        .get("meta_path")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let dat_path = found.dat.to_string_lossy().into_owned();
     let game_path = found.game.to_string_lossy().into_owned();
     let meta_path = found.meta.to_string_lossy().into_owned();
@@ -717,7 +743,8 @@ pub fn pick_archive() -> String {
         .unwrap_or_default()
 }
 
-fn profiles_document(manager: &Path) -> Result<Value, UiError> {    let path = manager.join("profiles.json");
+fn profiles_document(manager: &Path) -> Result<Value, UiError> {
+    let path = manager.join("profiles.json");
     if !path.is_file() {
         return Ok(json!({"version": 2, "profiles": []}));
     }
@@ -806,7 +833,9 @@ pub fn create_profile(manager: &Path, name: &str) -> Result<String, UiError> {
         return Err(UiError::Invalid("profile name is too long".to_string()));
     }
     if name.chars().any(char::is_control) {
-        return Err(UiError::Invalid("profile name contains control characters".to_string()));
+        return Err(UiError::Invalid(
+            "profile name contains control characters".to_string(),
+        ));
     }
 
     let mut document = profiles_document(manager)?;
@@ -818,7 +847,9 @@ pub fn create_profile(manager: &Path, name: &str) -> Result<String, UiError> {
         .iter()
         .any(|item| item.get("name").and_then(Value::as_str) == Some(name))
     {
-        return Err(UiError::Invalid(format!("a profile named {name} already exists")));
+        return Err(UiError::Invalid(format!(
+            "a profile named {name} already exists"
+        )));
     }
     profiles.push(json!({"name": name, "enabled": [], "region": "global"}));
     save_profiles(manager, &document)?;
@@ -939,7 +970,10 @@ pub struct InstallReport {
 /// Order: the key the caller passed, the key in settings, the built-in snapshot.
 /// Opening is the test, so a stale key is skipped instead of failing the whole
 /// command — and the day all of them fail, the message says what to do.
-pub fn open_metadata(manager: &Path, explicit: Option<&str>) -> Result<crate::meta::Metadata, UiError> {
+pub fn open_metadata(
+    manager: &Path,
+    explicit: Option<&str>,
+) -> Result<crate::meta::Metadata, UiError> {
     let settings = settings_get(manager).unwrap_or_else(|_| json!({}));
     let path = settings
         .get("meta_path")
@@ -958,14 +992,18 @@ pub fn open_metadata(manager: &Path, explicit: Option<&str>) -> Result<crate::me
         .filter(|path| path.is_file())
         .ok_or_else(|| {
             UiError::Invalid(
-                "the metadata database is not configured; detect the installation first".to_string(),
+                "the metadata database is not configured; detect the installation first"
+                    .to_string(),
             )
         })?;
 
     let mut candidates: Vec<String> = Vec::new();
     for value in [
         explicit.map(str::to_string),
-        settings.get("meta_key").and_then(|value| value.as_str()).map(str::to_string),
+        settings
+            .get("meta_key")
+            .and_then(|value| value.as_str())
+            .map(str::to_string),
         Some(crate::meta::DEFAULT_GLOBAL_KEY.to_string()),
     ]
     .into_iter()
@@ -1037,7 +1075,11 @@ pub fn install(
             let record = records
                 .iter()
                 .find(|record| record.id == id)
-                .ok_or_else(|| UiError::Invalid(format!("{id} is already imported but missing from the registry")))?;
+                .ok_or_else(|| {
+                    UiError::Invalid(format!(
+                        "{id} is already imported but missing from the registry"
+                    ))
+                })?;
             if !record.files.is_empty() && !record.prepared_path.is_empty() {
                 return Err(UiError::Invalid(format!(
                     "{} is already installed",
@@ -1201,7 +1243,9 @@ pub fn delete(manager: &Path, mod_id: &str) -> Result<u64, UiError> {
     let normalized = crate::safety::normalize_relative_path(mod_id)
         .map_err(|error| UiError::Invalid(error.to_string()))?;
     if normalized.contains('/') {
-        return Err(UiError::Invalid("mod id must be a single path component".to_string()));
+        return Err(UiError::Invalid(
+            "mod id must be a single path component".to_string(),
+        ));
     }
     let sources = manager.join("sources").join(&normalized);
     let prepared = manager.join("prepared").join(&normalized);
@@ -1216,7 +1260,9 @@ pub fn delete(manager: &Path, mod_id: &str) -> Result<u64, UiError> {
 /// A deleted mod must not stay enabled in a profile, or the next plan reports a
 /// blocker for something the user already removed.
 fn forget_from_profiles(manager: &Path, mod_id: &str) {
-    let Ok(mut document) = profiles_document(manager) else { return };
+    let Ok(mut document) = profiles_document(manager) else {
+        return;
+    };
     let Some(profiles) = document.get_mut("profiles").and_then(Value::as_array_mut) else {
         return;
     };
@@ -1240,10 +1286,7 @@ pub fn check(manager: &Path, source: &Path) -> Result<Value, UiError> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
         .unwrap_or(0);
-    let scratch = std::env::temp_dir().join(format!(
-        "umml-check-{}-{stamp}",
-        std::process::id()
-    ));
+    let scratch = std::env::temp_dir().join(format!("umml-check-{}-{stamp}", std::process::id()));
 
     let outcome = (|| -> Result<Value, UiError> {
         if !source.exists() {
@@ -1426,7 +1469,12 @@ pub fn clean_orphans(manager: &Path) -> Result<CleanReport, UiError> {
         }
     }
 
-    Ok(CleanReport { adopted, removed, freed, kept })
+    Ok(CleanReport {
+        adopted,
+        removed,
+        freed,
+        kept,
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -1477,12 +1525,17 @@ fn pending_changes(manager: &Path, records: &[claims::Record], enabled: &[String
     pending
 }
 
-fn directory_size(path: &Path) -> u64 {    let mut total = 0u64;
+fn directory_size(path: &Path) -> u64 {
+    let mut total = 0u64;
     let mut pending = vec![path.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&directory) else { continue };
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
         for entry in entries.filter_map(|entry| entry.ok()) {
-            let Ok(metadata) = entry.metadata() else { continue };
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
             if metadata.is_dir() {
                 pending.push(entry.path());
             } else {
@@ -1504,7 +1557,9 @@ pub fn settings_get(manager: &Path) -> Result<Value, UiError> {
 
 pub fn settings_set(manager: &Path, patch: &Value) -> Result<Value, UiError> {
     let Some(patch) = patch.as_object() else {
-        return Err(UiError::Invalid("settings patch must be an object".to_string()));
+        return Err(UiError::Invalid(
+            "settings patch must be an object".to_string(),
+        ));
     };
     let path = manager.join("settings.json");
     let mut current = settings_get(manager)?;
@@ -1561,10 +1616,16 @@ mod tests {
             json!({"dat_path": dat.to_string_lossy()}).to_string(),
         )
         .expect("settings");
-        assert!(recorded_dat_path(&layout.root), "an existing recorded path counts");
+        assert!(
+            recorded_dat_path(&layout.root),
+            "an existing recorded path counts"
+        );
 
         fs::remove_file(&dat).expect("remove");
-        assert!(!recorded_dat_path(&layout.root), "a path that no longer exists does not");
+        assert!(
+            !recorded_dat_path(&layout.root),
+            "a path that no longer exists does not"
+        );
     }
 
     #[test]
@@ -1585,7 +1646,11 @@ mod tests {
         let report = clean_orphans(&layout.root).expect("clean");
 
         assert_eq!(report.removed, 0, "nothing may be deleted");
-        assert!(report.kept.contains(&"x".to_string()), "kept: {:?}", report.kept);
+        assert!(
+            report.kept.contains(&"x".to_string()),
+            "kept: {:?}",
+            report.kept
+        );
         assert!(dir.join("payload.bin").is_file());
     }
 
@@ -1639,7 +1704,9 @@ mod tests {
         assert_eq!(report.restored, 1);
         assert_eq!(fs::read(&installed).expect("read"), b"vanilla bytes");
         assert!(
-            claims::read_active(&layout.root).expect("active").is_empty(),
+            claims::read_active(&layout.root)
+                .expect("active")
+                .is_empty(),
             "the manager must own nothing after a restore"
         );
     }
@@ -1663,7 +1730,10 @@ mod tests {
         let path = layout.root.join("bundle.bin");
         fs::write(&path, b"not a bundle").expect("bundle");
         let error = inspect(&layout.root, &path).expect_err("must refuse");
-        assert!(error.to_string().to_lowercase().contains("bundle"), "{error}");
+        assert!(
+            error.to_string().to_lowercase().contains("bundle"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1717,7 +1787,9 @@ mod tests {
                 id: "x".to_string(),
                 name: "X".to_string(),
                 version: "0".to_string(),
-                files: [("G7/b".to_string(), "bb".to_string())].into_iter().collect(),
+                files: [("G7/b".to_string(), "bb".to_string())]
+                    .into_iter()
+                    .collect(),
                 sources: staged_sources,
                 prepared: staged_prepared,
                 submission: None,
@@ -1731,16 +1803,35 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(layout.root.join("mods.json")).expect("read"))
                 .expect("json");
         let mods = registry["mods"].as_array().expect("mods");
-        assert_eq!(mods.len(), 1, "an update replaces the record, it does not add one");
+        assert_eq!(
+            mods.len(),
+            1,
+            "an update replaces the record, it does not add one"
+        );
         assert_eq!(mods[0]["files"]["G7/b"], json!("bb"));
-        assert_eq!(mods[0]["regions"], json!(["global"]), "unknown fields survive");
-        assert!(!layout.root.join("sources").join("x").join("0").exists(), "old sources removed");
-        assert!(!layout.root.join("prepared").join("x").join("0").exists(), "old prepared removed");
+        assert_eq!(
+            mods[0]["regions"],
+            json!(["global"]),
+            "unknown fields survive"
+        );
+        assert!(
+            !layout.root.join("sources").join("x").join("0").exists(),
+            "old sources removed"
+        );
+        assert!(
+            !layout.root.join("prepared").join("x").join("0").exists(),
+            "old prepared removed"
+        );
 
-        let profiles: Value =
-            serde_json::from_str(&fs::read_to_string(layout.root.join("profiles.json")).expect("read"))
-                .expect("json");
-        assert_eq!(profiles["profiles"][0]["enabled"], json!(["x"]), "enabled state survives");
+        let profiles: Value = serde_json::from_str(
+            &fs::read_to_string(layout.root.join("profiles.json")).expect("read"),
+        )
+        .expect("json");
+        assert_eq!(
+            profiles["profiles"][0]["enabled"],
+            json!(["x"]),
+            "enabled state survives"
+        );
     }
 
     #[test]
@@ -1766,7 +1857,10 @@ mod tests {
             },
         );
         assert!(attempt.is_err());
-        assert!(staged_sources.exists(), "nothing may move when the registry is unreadable");
+        assert!(
+            staged_sources.exists(),
+            "nothing may move when the registry is unreadable"
+        );
         assert!(staged_prepared.exists());
     }
 
@@ -1795,11 +1889,21 @@ mod tests {
             json!({"version": 2, "files": {"G7/x": {"sha256": "aa"}}}).to_string(),
         )
         .expect("active");
-        assert_eq!(library_summary(&layout.root, None).expect("summary").pending, 0);
+        assert_eq!(
+            library_summary(&layout.root, None)
+                .expect("summary")
+                .pending,
+            0
+        );
 
         // Turning the mod off leaves an active file to restore.
         set_enabled(&layout.root, "Default", "a", false).expect("disable");
-        assert_eq!(library_summary(&layout.root, None).expect("summary").pending, 1);
+        assert_eq!(
+            library_summary(&layout.root, None)
+                .expect("summary")
+                .pending,
+            1
+        );
     }
 
     #[test]
@@ -1822,8 +1926,18 @@ mod tests {
         .expect("profiles");
 
         let summary = library_summary(&layout.root, None).expect("summary");
-        let by_id = |id: &str| summary.mods.iter().find(|row| row.id == id).expect("row").conflict;
-        assert!(by_id("a") && by_id("b"), "both sides of a conflict must be marked");
+        let by_id = |id: &str| {
+            summary
+                .mods
+                .iter()
+                .find(|row| row.id == id)
+                .expect("row")
+                .conflict
+        };
+        assert!(
+            by_id("a") && by_id("b"),
+            "both sides of a conflict must be marked"
+        );
         assert!(!by_id("c"), "an unrelated mod is not in conflict");
     }
 
@@ -1894,7 +2008,10 @@ mod tests {
         assert!(set_enabled(&layout.root, "Nope", "a", true).is_err());
         assert!(set_enabled(&layout.root, "Default", "ghost", true).is_err());
 
-        assert_eq!(create_profile(&layout.root, " Speed ").expect("create"), "Speed");
+        assert_eq!(
+            create_profile(&layout.root, " Speed ").expect("create"),
+            "Speed"
+        );
         assert!(create_profile(&layout.root, "Speed").is_err());
         assert!(create_profile(&layout.root, "   ").is_err());
         let summary = library_summary(&layout.root, None).expect("summary");
@@ -1911,15 +2028,17 @@ mod tests {
         .expect("mods");
         fs::write(
             layout.root.join("profiles.json"),
-            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a", "b"]}]}).to_string(),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a", "b"]}]})
+                .to_string(),
         )
         .expect("profiles");
 
         delete(&layout.root, "a").expect("delete");
 
-        let document: Value =
-            serde_json::from_str(&fs::read_to_string(layout.root.join("profiles.json")).expect("read"))
-                .expect("json");
+        let document: Value = serde_json::from_str(
+            &fs::read_to_string(layout.root.join("profiles.json")).expect("read"),
+        )
+        .expect("json");
         assert_eq!(document["profiles"][0]["enabled"], json!(["b"]));
     }
 
@@ -1960,7 +2079,10 @@ mod tests {
                 .expect("json");
         assert_eq!(registry["mods"].as_array().map(Vec::len), Some(0));
         assert!(source.join("payload.bin").is_file(), "files must be kept");
-        assert!(matches!(remove(&layout.root, "a"), Err(UiError::Invalid(_))));
+        assert!(matches!(
+            remove(&layout.root, "a"),
+            Err(UiError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -2045,7 +2167,8 @@ mod tests {
         let layout = Layout::new("clean");
         fs::write(
             layout.root.join("mods.json"),
-            json!({"version": 2, "mods": [{"id": "known", "name": "K", "version": "1"}]}).to_string(),
+            json!({"version": 2, "mods": [{"id": "known", "name": "K", "version": "1"}]})
+                .to_string(),
         )
         .expect("mods");
         for id in ["known", "orphan"] {

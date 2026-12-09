@@ -46,17 +46,28 @@ pub fn handle(manager: &Path, body: &str) -> String {
         "detect" => reply(id, ui_api::detect(manager)),
         "enable" => {
             let enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-            match ui_api::set_enabled(manager, text_arg(&args, "profile"), text_arg(&args, "id"), enabled) {
+            match ui_api::set_enabled(
+                manager,
+                text_arg(&args, "profile"),
+                text_arg(&args, "id"),
+                enabled,
+            ) {
                 Ok(value) => json!({"id": id, "ok": true, "data": {"enabled": value}}).to_string(),
-                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+                Err(error) => {
+                    json!({"id": id, "ok": false, "error": error.to_string()}).to_string()
+                }
             }
         }
         "profile_create" => match ui_api::create_profile(manager, text_arg(&args, "name")) {
             Ok(name) => json!({"id": id, "ok": true, "data": {"name": name}}).to_string(),
             Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
         },
-        "pick_folder" => json!({"id": id, "ok": true, "data": {"path": ui_api::pick_folder()}}).to_string(),
-        "pick_archive" => json!({"id": id, "ok": true, "data": {"path": ui_api::pick_archive()}}).to_string(),
+        "pick_folder" => {
+            json!({"id": id, "ok": true, "data": {"path": ui_api::pick_folder()}}).to_string()
+        }
+        "pick_archive" => {
+            json!({"id": id, "ok": true, "data": {"path": ui_api::pick_archive()}}).to_string()
+        }
         "import" => {
             let path = text_arg(&args, "path");
             if path.is_empty() {
@@ -73,7 +84,11 @@ pub fn handle(manager: &Path, body: &str) -> String {
         }
         "plan" => reply(
             id,
-            ui_api::plan(manager, text_arg(&args, "profile"), text_arg(&args, "region")),
+            ui_api::plan(
+                manager,
+                text_arg(&args, "profile"),
+                text_arg(&args, "region"),
+            ),
         ),
         "settings_get" => reply(id, ui_api::settings_get(manager)),
         "settings_set" => reply(id, ui_api::settings_set(manager, &args)),
@@ -82,7 +97,12 @@ pub fn handle(manager: &Path, body: &str) -> String {
             let per_page = args.get("perPage").and_then(Value::as_u64).unwrap_or(24) as u32;
             reply(
                 id,
-                ui_api::discover(page, per_page, text_arg(&args, "query"), text_arg(&args, "sort")),
+                ui_api::discover(
+                    page,
+                    per_page,
+                    text_arg(&args, "query"),
+                    text_arg(&args, "sort"),
+                ),
             )
         }
         "install" => {
@@ -99,7 +119,9 @@ pub fn handle(manager: &Path, body: &str) -> String {
             let mod_id = text_arg(&args, "id");
             match ui_api::remove(manager, mod_id) {
                 Ok(()) => json!({"id": id, "ok": true, "data": {"removed": mod_id}}).to_string(),
-                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+                Err(error) => {
+                    json!({"id": id, "ok": false, "error": error.to_string()}).to_string()
+                }
             }
         }
         "info" => {
@@ -112,7 +134,8 @@ pub fn handle(manager: &Path, body: &str) -> String {
         "prepare" => {
             let mod_id = text_arg(&args, "id");
             if mod_id.is_empty() {
-                return json!({"id": id, "ok": false, "error": "prepare needs a mod id"}).to_string();
+                return json!({"id": id, "ok": false, "error": "prepare needs a mod id"})
+                    .to_string();
             }
             reply(id, ui_api::prepare(manager, mod_id))
         }
@@ -148,8 +171,13 @@ pub fn handle(manager: &Path, body: &str) -> String {
         "delete" => {
             let mod_id = text_arg(&args, "id");
             match ui_api::delete(manager, mod_id) {
-                Ok(freed) => json!({"id": id, "ok": true, "data": {"id": mod_id, "freed_bytes": freed}}).to_string(),
-                Err(error) => json!({"id": id, "ok": false, "error": error.to_string()}).to_string(),
+                Ok(freed) => {
+                    json!({"id": id, "ok": true, "data": {"id": mod_id, "freed_bytes": freed}})
+                        .to_string()
+                }
+                Err(error) => {
+                    json!({"id": id, "ok": false, "error": error.to_string()}).to_string()
+                }
             }
         }
         "clean" => match ui_api::clean_orphans(manager) {
@@ -241,7 +269,12 @@ fn resolve_meta(manager: &Path, dat: &str, provided: &str) -> PathBuf {
     }
     let recorded = ui_api::settings_get(manager)
         .ok()
-        .and_then(|value| value.get("meta_path").and_then(Value::as_str).map(PathBuf::from))
+        .and_then(|value| {
+            value
+                .get("meta_path")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+        })
         .filter(|path| path.is_file());
     recorded.unwrap_or_else(|| {
         Path::new(dat)
@@ -260,7 +293,11 @@ pub struct Check {
 
 impl Check {
     fn new(name: &str, passed: bool, detail: impl Into<String>) -> Self {
-        Self { name: name.to_string(), passed, detail: detail.into() }
+        Self {
+            name: name.to_string(),
+            passed,
+            detail: detail.into(),
+        }
     }
 }
 
@@ -273,13 +310,21 @@ pub fn audit(manager: &Path) -> Vec<Check> {
     let summary = handle(manager, r#"{"id":1,"cmd":"library_summary"}"#);
     let parsed: Value = serde_json::from_str(&summary).unwrap_or(json!({}));
     let ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
-    let mods = parsed.pointer("/data/mods").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mods = parsed
+        .pointer("/data/mods")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let profiles = parsed
         .pointer("/data/profiles")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    checks.push(Check::new("library_summary", ok, format!("{} mod(s), {} profile(s)", mods.len(), profiles.len())));
+    checks.push(Check::new(
+        "library_summary",
+        ok,
+        format!("{} mod(s), {} profile(s)", mods.len(), profiles.len()),
+    ));
 
     for profile in &profiles {
         let name = profile.as_str().unwrap_or_default();
@@ -304,18 +349,37 @@ pub fn audit(manager: &Path) -> Vec<Check> {
         ));
     }
 
-    let settings = handle(manager, r#"{"id":3,"cmd":"settings_get"}"#);    let parsed: Value = serde_json::from_str(&settings).unwrap_or(json!({}));
+    let settings = handle(manager, r#"{"id":3,"cmd":"settings_get"}"#);
+    let parsed: Value = serde_json::from_str(&settings).unwrap_or(json!({}));
     let ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
-    let dat = parsed.pointer("/data/dat_path").and_then(Value::as_str).unwrap_or("");
-    let meta = parsed.pointer("/data/meta_path").and_then(Value::as_str).unwrap_or("");
+    let dat = parsed
+        .pointer("/data/dat_path")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let meta = parsed
+        .pointer("/data/meta_path")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     checks.push(Check::new(
         "settings",
         ok && !dat.is_empty(),
-        format!("dat_path {} · meta {} ", if dat.is_empty() { "missing" } else { "present" }, if meta.is_empty() { "missing" } else { "present" }),
+        format!(
+            "dat_path {} · meta {} ",
+            if dat.is_empty() { "missing" } else { "present" },
+            if meta.is_empty() {
+                "missing"
+            } else {
+                "present"
+            }
+        ),
     ));
 
     match ui_api::open_metadata(manager, None) {
-        Ok(_) => checks.push(Check::new("metadata opens", true, "settings or built-in key")),
+        Ok(_) => checks.push(Check::new(
+            "metadata opens",
+            true,
+            "settings or built-in key",
+        )),
         Err(error) => checks.push(Check::new("metadata opens", false, error.to_string())),
     }
 
@@ -334,7 +398,8 @@ pub fn audit(manager: &Path) -> Vec<Check> {
         Err(error) => checks.push(Check::new("game found", false, error.to_string())),
     }
 
-    let unknown = handle(manager, r#"{"id":4,"cmd":"nonsense"}"#);    let parsed: Value = serde_json::from_str(&unknown).unwrap_or(json!({}));
+    let unknown = handle(manager, r#"{"id":4,"cmd":"nonsense"}"#);
+    let parsed: Value = serde_json::from_str(&unknown).unwrap_or(json!({}));
     checks.push(Check::new(
         "unknown command is rejected",
         parsed.get("ok") == Some(&json!(false)),
@@ -363,7 +428,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-bridge-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-bridge-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).expect("root");
             let mods = json!({
@@ -371,10 +437,15 @@ mod tests {
                 "mods": [{"id": "a", "name": "A", "version": "1", "prepared_path": "C:/x",
                           "files": {"dd/a": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"}}]
             });
-            let profiles = json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a"]}]});
+            let profiles =
+                json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["a"]}]});
             fs::write(root.join("mods.json"), mods.to_string()).expect("mods");
             fs::write(root.join("profiles.json"), profiles.to_string()).expect("profiles");
-            fs::write(root.join("settings.json"), json!({"dat_path": "D:/dat"}).to_string()).expect("settings");
+            fs::write(
+                root.join("settings.json"),
+                json!({"dat_path": "D:/dat"}).to_string(),
+            )
+            .expect("settings");
             Self { root }
         }
     }
@@ -388,8 +459,9 @@ mod tests {
     #[test]
     fn answers_a_library_summary() {
         let layout = Layout::new("summary");
-        let reply: Value = serde_json::from_str(&handle(&layout.root, r#"{"id":1,"cmd":"library_summary"}"#))
-            .expect("json");
+        let reply: Value =
+            serde_json::from_str(&handle(&layout.root, r#"{"id":1,"cmd":"library_summary"}"#))
+                .expect("json");
         assert_eq!(reply["ok"], json!(true));
         assert_eq!(reply["data"]["mods"][0]["id"], json!("a"));
     }

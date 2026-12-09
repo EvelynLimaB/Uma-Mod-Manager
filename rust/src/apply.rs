@@ -81,7 +81,10 @@ impl From<serde_json::Error> for ApplyError {
 
 impl From<SafetyError> for ApplyError {
     fn from(error: SafetyError) -> Self {
-        Self::Io(io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))
+        Self::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            error.to_string(),
+        ))
     }
 }
 
@@ -93,13 +96,19 @@ impl From<crate::deploy::DeployError> for ApplyError {
 
 impl From<crate::scope::ScopeError> for ApplyError {
     fn from(error: crate::scope::ScopeError) -> Self {
-        Self::Io(io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))
+        Self::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            error.to_string(),
+        ))
     }
 }
 
 impl From<crate::claims::LibraryError> for ApplyError {
     fn from(error: crate::claims::LibraryError) -> Self {
-        Self::Io(io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+        Self::Io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            error.to_string(),
+        ))
     }
 }
 
@@ -137,8 +146,22 @@ fn apply_transaction(
     let journal_path = transaction.join("journal.json");
     let manifest: BTreeMap<String, SnapshotEntry> = BTreeMap::new();
 
-    write_journal(&journal_path, &transaction_id, target, dat, JournalPhase::Snapshotting, &manifest)?;
-    write_journal(&journal_path, &transaction_id, target, dat, JournalPhase::Applying, &manifest)?;
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        target,
+        dat,
+        JournalPhase::Snapshotting,
+        &manifest,
+    )?;
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        target,
+        dat,
+        JournalPhase::Applying,
+        &manifest,
+    )?;
 
     let active = json!({
         "version": ACTIVE_VERSION,
@@ -150,7 +173,14 @@ fn apply_transaction(
     });
     atomic_write(state, &serde_json::to_vec_pretty(&active)?)?;
 
-    write_journal(&journal_path, &transaction_id, target, dat, JournalPhase::Committed, &manifest)?;
+    write_journal(
+        &journal_path,
+        &transaction_id,
+        target,
+        dat,
+        JournalPhase::Committed,
+        &manifest,
+    )?;
     fs::remove_dir_all(&transaction)?;
     Ok(())
 }
@@ -177,11 +207,7 @@ fn write_journal(
 }
 
 /// Refuse to share a vanilla baseline with another installation.
-fn ensure_baseline_scope(
-    baseline: &Path,
-    dat: &Path,
-    target: &TargetId,
-) -> Result<(), ApplyError> {
+fn ensure_baseline_scope(baseline: &Path, dat: &Path, target: &TargetId) -> Result<(), ApplyError> {
     fs::create_dir_all(baseline)?;
     let marker = baseline.join(".umml-target.json");
 
@@ -202,9 +228,9 @@ fn ensure_baseline_scope(
         return Ok(());
     }
 
-    let has_baseline = fs::read_dir(baseline)?.filter_map(|entry| entry.ok()).any(|entry| {
-        entry.file_name() != std::ffi::OsStr::new(".umml-target.json")
-    });
+    let has_baseline = fs::read_dir(baseline)?
+        .filter_map(|entry| entry.ok())
+        .any(|entry| entry.file_name() != std::ffi::OsStr::new(".umml-target.json"));
     if has_baseline {
         return Err(ApplyError::Baseline(
             "legacy vanilla baseline has no installation identity".to_string(),
@@ -256,7 +282,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-apply-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-apply-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let manager = root.join("manager");
             let dat = root.join("game").join("Persistent").join("dat");
@@ -279,9 +306,10 @@ mod tests {
         assert_eq!(report.installed, 0);
         assert_eq!(report.recovered_transactions, 0);
 
-        let active: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(layout.manager.join("active.json")).expect("state"))
-                .expect("json");
+        let active: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(layout.manager.join("active.json")).expect("state"),
+        )
+        .expect("json");
         assert_eq!(active["version"], serde_json::json!(ACTIVE_VERSION));
         assert_eq!(active["files"], serde_json::json!({}));
 
@@ -317,7 +345,11 @@ mod tests {
         fs::create_dir_all(transaction.join("snapshots")).expect("transaction");
         let journal = Journal {
             version: JOURNAL_VERSION,
-            transaction_id: transaction.file_name().unwrap().to_string_lossy().into_owned(),
+            transaction_id: transaction
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
             target_id: target,
             dat_path: canonical_dat_path(&layout.dat).expect("canonical"),
             phase: JournalPhase::Snapshotting,
@@ -355,9 +387,7 @@ pub fn apply_claims(
 
     // One writer at a time: the UI and the CLI can both be open, and a double
     // click must not interleave two transactions over the same files.
-    let _guard = crate::safety::AdvisoryLock::acquire(
-        &manager.join("locks").join("apply.lock"),
-    )?;
+    let _guard = crate::safety::AdvisoryLock::acquire(&manager.join("locks").join("apply.lock"))?;
 
     // A package that declares which game version it was built for is checked
     // before anything is written. Undeclared packages are not accused.
@@ -409,19 +439,20 @@ pub fn apply_claims(
     for relative in &affected {
         let path = path_under(dat, relative)?;
         let existed = path.is_file();
-        let mut entry = SnapshotEntry { existed, sha256: None };
+        let mut entry = SnapshotEntry {
+            existed,
+            sha256: None,
+        };
         if existed {
             let snapshot = path_under(&snapshots, relative)?;
             atomic_copy_file(&path, &snapshot)?;
             let digest = sha256_file(&snapshot)?;
-            entry.sha256 = Some(
-                crate::baseline::Sha256Hex::parse(&digest).map_err(|error| {
-                    ApplyError::Io(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        error.to_string(),
-                    ))
-                })?,
-            );
+            entry.sha256 = Some(crate::baseline::Sha256Hex::parse(&digest).map_err(|error| {
+                ApplyError::Io(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    error.to_string(),
+                ))
+            })?);
         }
         manifest.insert(relative.clone(), entry);
     }
@@ -445,9 +476,7 @@ pub fn apply_claims(
         match resolution.claims.get(relative) {
             Some(claim) => {
                 let source_hash = sha256_file(&claim.source).map_err(|error| {
-                    ApplyError::Baseline(format!(
-                        "prepared asset missing for {relative}: {error}"
-                    ))
+                    ApplyError::Baseline(format!("prepared asset missing for {relative}: {error}"))
                 })?;
                 if source_hash != claim.sha256 {
                     return Err(ApplyError::Baseline(format!(
@@ -551,7 +580,8 @@ mod claims_tests {
 
     impl Layout {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let manager = root.join("manager");
             let dat = root.join("game").join("Persistent").join("dat");
@@ -559,7 +589,12 @@ mod claims_tests {
             fs::create_dir_all(&manager).expect("manager");
             fs::create_dir_all(&dat).expect("dat");
             fs::write(&meta, b"metadata-v1").expect("meta");
-            Self { root, manager, dat, meta }
+            Self {
+                root,
+                manager,
+                dat,
+                meta,
+            }
         }
     }
 
@@ -628,7 +663,8 @@ mod claims_tests {
         assert_eq!(baseline, b"vanilla");
 
         let off = claims::resolve(&layout.manager, "Off", "").expect("resolve");
-        let report = apply_claims(&layout.manager, &layout.dat, &layout.meta, &off).expect("restore");
+        let report =
+            apply_claims(&layout.manager, &layout.dat, &layout.meta, &off).expect("restore");
         assert_eq!(report.restored, 1);
         assert_eq!(fs::read(&target).expect("read"), b"vanilla");
     }
@@ -637,13 +673,21 @@ mod claims_tests {
     fn refuses_a_prepared_asset_that_changed() {
         let layout = Layout::new("changed");
         install_library(&layout, b"mod-bytes");
-        let prepared = layout.root.join("prepared").join("m1").join("dd").join("recover");
+        let prepared = layout
+            .root
+            .join("prepared")
+            .join("m1")
+            .join("dd")
+            .join("recover");
         fs::write(&prepared, b"tampered").expect("tamper");
 
         let on = claims::resolve(&layout.manager, "On", "").expect("resolve");
-        let error = apply_claims(&layout.manager, &layout.dat, &layout.meta, &on)
-            .expect_err("must refuse");
-        assert!(error.to_string().contains("prepared asset changed"), "{error}");
+        let error =
+            apply_claims(&layout.manager, &layout.dat, &layout.meta, &on).expect_err("must refuse");
+        assert!(
+            error.to_string().contains("prepared asset changed"),
+            "{error}"
+        );
     }
 
     #[test]

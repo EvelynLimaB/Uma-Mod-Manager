@@ -7,6 +7,10 @@
 
 **Uma Mod Manager** is a cross-platform mod manager and mod-development workspace for **Umamusume Pretty Derby**. It is a fork and continuation of [UMML / UmaMusume Mod Loader](https://github.com/tumugu/UmaMusume_Mod_Loader), rebuilt around one practical objective:
 
+> **Two implementations live in this repository.** The Python manager at the root is
+> the reference build and is frozen. The rewrite under development is the Rust engine
+> in [`rust/`](rust/README.md) — build, tests and a reading order are documented there.
+
 > Make installing mods safe and boring, and make creating mods easy enough that more people actually make them.
 
 - **Players** get installation detection, validated imports, automatic preparation, profiles, options, conflict explanations, verified deployment, restoration, and diagnostics.

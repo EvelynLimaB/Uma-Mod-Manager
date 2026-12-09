@@ -92,7 +92,12 @@ pub fn search_url(query: &str, page: u32, per_page: u32) -> String {
 
 /// Browse the Global hub, or search it when a term is given. Blocking on
 /// purpose: the caller runs it off the UI thread.
-pub fn browse(page: u32, per_page: u32, query: &str, sort: &str) -> Result<Vec<CatalogEntry>, String> {
+pub fn browse(
+    page: u32,
+    per_page: u32,
+    query: &str,
+    sort: &str,
+) -> Result<Vec<CatalogEntry>, String> {
     let url = if query.trim().is_empty() {
         catalog_url(page, per_page, sort)
     } else {
@@ -127,7 +132,8 @@ fn client() -> Agent {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct FileEntry {    pub id: i64,
+pub struct FileEntry {
+    pub id: i64,
     pub name: String,
     pub size: i64,
     pub url: String,
@@ -168,9 +174,8 @@ pub fn parse_files(body: &str) -> Result<Vec<FileEntry>, String> {
 
 /// Files offered by one submission.
 pub fn files(mod_id: i64) -> Result<Vec<FileEntry>, String> {
-    let url = format!(
-        "https://gamebanana.com/apiv11/Mod/{mod_id}?_csvProperties=_idRow,_sName,_aFiles"
-    );
+    let url =
+        format!("https://gamebanana.com/apiv11/Mod/{mod_id}?_csvProperties=_idRow,_sName,_aFiles");
     let mut response = client()
         .get(&url)
         .header("User-Agent", USER_AGENT)
@@ -195,7 +200,8 @@ pub fn download(url: &str, destination: &Path, limit: u64) -> Result<u64, String
     }
     let reader = response.body_mut().as_reader();
     let mut file = std::fs::File::create(destination).map_err(|error| error.to_string())?;
-    let copied = std::io::copy(&mut reader.take(limit), &mut file).map_err(|error| error.to_string())?;
+    let copied =
+        std::io::copy(&mut reader.take(limit), &mut file).map_err(|error| error.to_string())?;
     Ok(copied)
 }
 
@@ -229,7 +235,8 @@ pub fn fetch_keys() -> Result<Option<String>, String> {
 }
 
 /// Percent-encode a query string; only what the provider needs.
-fn encode(value: &str) -> String {    let mut output = String::with_capacity(value.len());
+fn encode(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
@@ -273,7 +280,10 @@ mod tests {
         assert!(url.contains("_nPage=2"), "{url}");
         assert!(url.contains("_nPerpage=7"), "{url}");
         assert!(url.contains(&GLOBAL_GAME_ID.to_string()), "{url}");
-        assert!(!url.contains("_sSearchString"), "Mod/Index ignores it: {url}");
+        assert!(
+            !url.contains("_sSearchString"),
+            "Mod/Index ignores it: {url}"
+        );
     }
 
     #[test]

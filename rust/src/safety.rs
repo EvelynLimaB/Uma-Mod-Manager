@@ -13,7 +13,10 @@ use std::path::{Path, PathBuf};
 /// then rename. Used for JSON documents whose partial write would be corruption.
 pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, SafetyError::NoParent.to_string())
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            SafetyError::NoParent.to_string(),
+        )
     })?;
     fs::create_dir_all(parent)?;
     let file_name = path
@@ -128,8 +131,8 @@ pub fn path_under(root: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
 /// first dot.
 fn is_device_name(segment: &str) -> bool {
     const RESERVED: [&str; 22] = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
     ];
     let stem = segment.split('.').next().unwrap_or(segment);
     RESERVED.iter().any(|name| stem.eq_ignore_ascii_case(name))
@@ -186,10 +189,15 @@ impl AdvisoryLock {
     }
 
     fn create(path: &std::path::Path) -> io::Result<Self> {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
         use std::io::Write;
         let _ = writeln!(file, "{}", std::process::id());
-        Ok(Self { path: path.to_path_buf() })
+        Ok(Self {
+            path: path.to_path_buf(),
+        })
     }
 }
 
@@ -245,7 +253,10 @@ pub fn atomic_copy_file(source: &Path, target: &Path) -> io::Result<()> {
         ));
     }
     let parent = target.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, SafetyError::NoParent.to_string())
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            SafetyError::NoParent.to_string(),
+        )
     })?;
     fs::create_dir_all(parent)?;
 
@@ -280,7 +291,10 @@ mod tests {
 
     #[test]
     fn accepts_manifest_relative_paths() {
-        assert_eq!(normalize_relative_path("dd/recover").expect("valid"), "dd/recover");
+        assert_eq!(
+            normalize_relative_path("dd/recover").expect("valid"),
+            "dd/recover"
+        );
         assert_eq!(normalize_relative_path("a\\b\\c").expect("valid"), "a/b/c");
     }
 
@@ -375,7 +389,10 @@ mod tests {
         for variant in variants {
             let text = variant.to_string();
             assert!(!text.trim().is_empty(), "{variant:?} has no message");
-            assert!(text.len() > 10, "{variant:?} message is too vague: {text:?}");
+            assert!(
+                text.len() > 10,
+                "{variant:?} message is too vague: {text:?}"
+            );
         }
     }
 
@@ -395,7 +412,10 @@ mod tests {
 
         // A lock whose file is an hour old belongs to a process that is gone.
         fs::write(&path, "1234").expect("lock file");
-        let file = fs::OpenOptions::new().write(true).open(&path).expect("open");
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open");
         file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
             .expect("backdate");
         drop(file);

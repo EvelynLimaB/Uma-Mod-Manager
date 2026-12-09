@@ -57,7 +57,8 @@ fn log_line(manager: &Path, request: &str, response: &str) {
     let _ = writeln!(file, "{stamp} {command} -> {outcome}");
 }
 
-fn content_type(path: &str) -> &'static str {    match path.rsplit('.').next().unwrap_or_default() {
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or_default() {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "js" => "text/javascript; charset=utf-8",
@@ -143,7 +144,11 @@ The window is the graphical interface. For the command line, run `umml help`."
     let webview = WebViewBuilder::new()
         .with_custom_protocol("umml".into(), move |_id, request| {
             let path = request.uri().path().trim_start_matches('/').to_string();
-            let path = if path.is_empty() { "index.html".to_string() } else { path };
+            let path = if path.is_empty() {
+                "index.html".to_string()
+            } else {
+                path
+            };
 
             let candidate = served.join(&path);
             let resolved = match candidate.canonicalize() {
@@ -174,28 +179,28 @@ The window is the graphical interface. For the command line, run `umml help`."
         .with_ipc_handler({
             let ipc_proxy = proxy.clone();
             move |request| {
-            // A download can take a while; never block the window on it.
-            let body = request.body().clone();
-            let manager = manager.clone();
-            let proxy = ipc_proxy.clone();
-            std::thread::spawn(move || {
-                let response = ui_bridge::handle(Path::new(&manager), &body);
-                let command = body.chars().take(80).collect::<String>();
-                let failed = response.contains("\"ok\":false");
-                eprintln!(
-                    "ipc {}{}",
-                    command,
-                    if failed {
-                        format!(" -> {}", &response[..response.len().min(200)])
-                    } else {
-                        " -> ok".to_string()
-                    }
-                );
-                // A window app has nowhere to print: leave a file the user can
-                // read when something looks broken.
-                log_line(Path::new(&manager), &body, &response);
-                let _ = proxy.send_event(UserEvent::Reply(response));
-            });
+                // A download can take a while; never block the window on it.
+                let body = request.body().clone();
+                let manager = manager.clone();
+                let proxy = ipc_proxy.clone();
+                std::thread::spawn(move || {
+                    let response = ui_bridge::handle(Path::new(&manager), &body);
+                    let command = body.chars().take(80).collect::<String>();
+                    let failed = response.contains("\"ok\":false");
+                    eprintln!(
+                        "ipc {}{}",
+                        command,
+                        if failed {
+                            format!(" -> {}", &response[..response.len().min(200)])
+                        } else {
+                            " -> ok".to_string()
+                        }
+                    );
+                    // A window app has nowhere to print: leave a file the user can
+                    // read when something looks broken.
+                    log_line(Path::new(&manager), &body, &response);
+                    let _ = proxy.send_event(UserEvent::Reply(response));
+                });
             }
         })
         .with_url("umml://localhost/index.html")

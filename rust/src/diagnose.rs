@@ -112,14 +112,17 @@ impl TargetIndex for KnownTargets {
 }
 
 /// Never writes. Reports one entry per managed path, sorted by path.
-pub fn diagnose(manager: &Path, index: &dyn TargetIndex) -> Result<Vec<FileDiagnosis>, DiagnoseError> {
+pub fn diagnose(
+    manager: &Path,
+    index: &dyn TargetIndex,
+) -> Result<Vec<FileDiagnosis>, DiagnoseError> {
     let state = manager.join("active.json");
     if !state.is_file() {
         return Err(DiagnoseError::MissingState);
     }
     let text = crate::safety::read_text(&state)?;
-    let document: ActiveDocument =
-        serde_json::from_str(&text).map_err(|error| DiagnoseError::InvalidState(error.to_string()))?;
+    let document: ActiveDocument = serde_json::from_str(&text)
+        .map_err(|error| DiagnoseError::InvalidState(error.to_string()))?;
 
     let mut report = Vec::with_capacity(document.files.len());
     for (relative, file) in document.files {
@@ -151,7 +154,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str, state: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-diagnose-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-diagnose-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).expect("root");
             fs::write(root.join("active.json"), state).expect("state");
@@ -218,7 +222,10 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("root");
         let index = KnownTargets::new(Vec::<String>::new());
-        assert!(matches!(diagnose(&root, &index), Err(DiagnoseError::MissingState)));
+        assert!(matches!(
+            diagnose(&root, &index),
+            Err(DiagnoseError::MissingState)
+        ));
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -122,7 +122,11 @@ impl fmt::Display for LibraryError {
             Self::Io(error) => write!(formatter, "{error}"),
             Self::Missing(path) => write!(formatter, "missing library file: {}", path.display()),
             Self::Invalid { path, message } => {
-                write!(formatter, "invalid library file {}: {message}", path.display())
+                write!(
+                    formatter,
+                    "invalid library file {}: {message}",
+                    path.display()
+                )
             }
             Self::UnknownProfile(name) => write!(formatter, "unknown profile: {name}"),
         }
@@ -143,10 +147,11 @@ pub fn load_records(manager: &Path) -> Result<Vec<Record>, LibraryError> {
         return Err(LibraryError::Missing(path));
     }
     let text = crate::safety::read_text(&path)?;
-    let registry: Registry = serde_json::from_str(&text).map_err(|error| LibraryError::Invalid {
-        path: path.clone(),
-        message: error.to_string(),
-    })?;
+    let registry: Registry =
+        serde_json::from_str(&text).map_err(|error| LibraryError::Invalid {
+            path: path.clone(),
+            message: error.to_string(),
+        })?;
     Ok(registry.mods)
 }
 
@@ -170,13 +175,18 @@ pub fn read_active(manager: &Path) -> Result<BTreeMap<String, String>, LibraryEr
         return Ok(BTreeMap::new());
     }
     let text = crate::safety::read_text(&path)?;
-    let document: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
-        LibraryError::Invalid { path: path.clone(), message: error.to_string() }
-    })?;
+    let document: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| LibraryError::Invalid {
+            path: path.clone(),
+            message: error.to_string(),
+        })?;
     let mut files = BTreeMap::new();
     if let Some(map) = document.get("files").and_then(|value| value.as_object()) {
         for (relative, entry) in map {
-            let sha = entry.get("sha256").and_then(|value| value.as_str()).unwrap_or_default();
+            let sha = entry
+                .get("sha256")
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
             files.insert(relative.clone(), sha.to_string());
         }
     }
@@ -184,7 +194,11 @@ pub fn read_active(manager: &Path) -> Result<BTreeMap<String, String>, LibraryEr
 }
 
 /// Turn a profile into claims without touching the game.
-pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resolution, LibraryError> {
+pub fn resolve(
+    manager: &Path,
+    profile_name: &str,
+    region: &str,
+) -> Result<Resolution, LibraryError> {
     let records = load_records(manager)?;
     let profiles = load_profiles(manager)?;
     let profile = profiles
@@ -192,15 +206,24 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
         .find(|item| item.name == profile_name)
         .ok_or_else(|| LibraryError::UnknownProfile(profile_name.to_string()))?;
 
-    let target_region = if region.is_empty() { profile.region.clone() } else { region.to_string() };
-    let mut resolution = Resolution { profile: profile.name.clone(), ..Resolution::default() };
+    let target_region = if region.is_empty() {
+        profile.region.clone()
+    } else {
+        region.to_string()
+    };
+    let mut resolution = Resolution {
+        profile: profile.name.clone(),
+        ..Resolution::default()
+    };
     // Target keys compared case-insensitively: Windows writes `G7/X` and `g7/x` to
     // the same file, so two claims that differ only in case are one claim.
     let mut owners: BTreeMap<String, (String, String)> = BTreeMap::new();
 
     for mod_id in &profile.enabled {
         let Some(record) = records.iter().find(|item| &item.id == mod_id) else {
-            resolution.blockers.push(format!("{mod_id}: not in the library"));
+            resolution
+                .blockers
+                .push(format!("{mod_id}: not in the library"));
             continue;
         };
         if record.files.is_empty() {
@@ -226,12 +249,17 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
             }
         }
         if record.prepared_path.is_empty() {
-            resolution.blockers.push(format!("{mod_id}: prepared path is empty"));
+            resolution
+                .blockers
+                .push(format!("{mod_id}: prepared path is empty"));
             continue;
         }
         if !target_region.is_empty()
             && !record.regions.is_empty()
-            && !record.regions.iter().any(|value| value.eq_ignore_ascii_case(&target_region))
+            && !record
+                .regions
+                .iter()
+                .any(|value| value.eq_ignore_ascii_case(&target_region))
         {
             resolution.blockers.push(format!(
                 "{mod_id}: supports {}, not {target_region}",
@@ -243,7 +271,9 @@ pub fn resolve(manager: &Path, profile_name: &str, region: &str) -> Result<Resol
             let normalized = match normalize_relative_path(relative) {
                 Ok(value) => value,
                 Err(error) => {
-                    resolution.blockers.push(format!("{mod_id}: invalid path {relative:?}: {error}"));
+                    resolution
+                        .blockers
+                        .push(format!("{mod_id}: invalid path {relative:?}: {error}"));
                     continue;
                 }
             };
@@ -300,7 +330,8 @@ mod tests {
 
     impl Layout {
         fn new(name: &str, selected: serde_json::Value) -> Self {
-            let root = std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("umml-claims-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).expect("root");
             let mods = json!({
@@ -361,7 +392,10 @@ mod tests {
         .expect("profiles");
 
         let resolution = resolve(&root, "Default", "").expect("resolve");
-        assert_eq!(resolution.profile, "Default", "the plan must name its profile");
+        assert_eq!(
+            resolution.profile, "Default",
+            "the plan must name its profile"
+        );
         assert_eq!(
             resolution.claims["G7/x"].declared_fingerprint.as_deref(),
             Some("abc"),
@@ -409,6 +443,9 @@ mod tests {
             "{}",
             resolution.blockers[0]
         );
-        assert!(resolution.claims.is_empty(), "no claim may survive a blocker");
+        assert!(
+            resolution.claims.is_empty(),
+            "no claim may survive a blocker"
+        );
     }
 }

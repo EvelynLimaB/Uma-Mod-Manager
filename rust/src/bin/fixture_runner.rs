@@ -145,7 +145,10 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
             ) {
                 Ok(resolution) => apply_claims(&manager, &dat, &work.join("meta"), &resolution),
                 Err(error) => {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        error.to_string(),
+                    ))
                 }
             };
             match result {
@@ -203,7 +206,10 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
 
     match (&expected_error, outcome) {
         (Some(expected), Err(message)) => {
-            let needle = expected.get("contains").and_then(Value::as_str).unwrap_or("");
+            let needle = expected
+                .get("contains")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !message.contains(needle) {
                 failures.push(format!(
                     "error mismatch: expected text containing {needle:?}, got {message:?}"
@@ -211,8 +217,13 @@ fn run(fixture: &Path) -> io::Result<Vec<String>> {
             }
         }
         (Some(expected), Ok(())) => {
-            let needle = expected.get("contains").and_then(Value::as_str).unwrap_or("");
-            failures.push(format!("expected an error containing {needle:?}, but the operation succeeded"));
+            let needle = expected
+                .get("contains")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            failures.push(format!(
+                "expected an error containing {needle:?}, but the operation succeeded"
+            ));
         }
         (None, Err(message)) => failures.push(format!("unexpected error: {message}")),
         (None, Ok(())) => {}
@@ -235,7 +246,8 @@ fn finish(work: &Path, failures: Vec<String>) -> io::Result<Vec<String>> {
     Ok(failures)
 }
 
-fn compare_result(expected: &Value, report: &ApplyReport, failures: &mut Vec<String>) {    let Some(map) = expected.get("result").and_then(Value::as_object) else {
+fn compare_result(expected: &Value, report: &ApplyReport, failures: &mut Vec<String>) {
+    let Some(map) = expected.get("result").and_then(Value::as_object) else {
         failures.push("expect/result.json has no result object".to_string());
         return;
     };
@@ -329,7 +341,9 @@ fn compare_tree(expected: &Value, dat: &Path, failures: &mut Vec<String>) -> io:
         }
         let actual = sha256_file(&path)?;
         if actual != digest {
-            failures.push(format!("hash mismatch for {relative}: expected {digest}, got {actual}"));
+            failures.push(format!(
+                "hash mismatch for {relative}: expected {digest}, got {actual}"
+            ));
         }
     }
     Ok(())

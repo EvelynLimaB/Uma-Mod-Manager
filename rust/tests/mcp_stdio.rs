@@ -31,7 +31,11 @@ impl Server {
         let mut child = command.spawn().expect("spawn umml-mcp");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
-        Self { child, stdin, stdout }
+        Self {
+            child,
+            stdin,
+            stdout,
+        }
     }
 
     fn send(&mut self, message: Value) {
@@ -81,12 +85,21 @@ fn initialises_and_lists_only_read_tools_by_default() {
 
     let list = server.call(2, "tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools");
-    let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
+    let names: Vec<&str> = tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
     assert!(names.contains(&"library"), "{names:?}");
     assert!(names.contains(&"plan"), "{names:?}");
-    assert!(names.contains(&"check"), "package validation must be readable: {names:?}");
+    assert!(
+        names.contains(&"check"),
+        "package validation must be readable: {names:?}"
+    );
     assert!(names.contains(&"inspect"), "{names:?}");
-    assert!(!names.contains(&"apply"), "write tools must be hidden: {names:?}");
+    assert!(
+        !names.contains(&"apply"),
+        "write tools must be hidden: {names:?}"
+    );
     assert!(!names.contains(&"install"), "{names:?}");
 
     let _ = std::fs::remove_dir_all(&manager);
@@ -110,7 +123,9 @@ fn with_write_allowed_the_tools_appear_and_the_gate_still_answers() {
     // A read tool works on an empty library and answers as text, not as a crash.
     let library = server.call(2, "tools/call", json!({"name": "library", "arguments": {}}));
     assert_eq!(library["result"]["isError"], json!(false), "{library}");
-    let text = library["result"]["content"][0]["text"].as_str().expect("text");
+    let text = library["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
     assert!(text.contains("mods"), "{text}");
 
     let _ = std::fs::remove_dir_all(&manager);
@@ -128,7 +143,9 @@ fn a_write_tool_without_permission_is_refused_in_band() {
         json!({"name": "apply", "arguments": {"dat": "C:/does/not/matter"}}),
     );
     assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
-    let text = reply["result"]["content"][0]["text"].as_str().expect("text");
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
     assert!(text.contains("--allow-write"), "{text}");
 
     let _ = std::fs::remove_dir_all(&manager);
@@ -142,14 +159,25 @@ fn unknown_tools_and_methods_answer_with_errors_not_silence() {
     let unknown_tool = server.call(1, "tools/call", json!({"name": "explode", "arguments": {}}));
     // An unknown tool is a client mistake, so it is a protocol error rather than a
     // tool result; either way it must not be silence.
-    assert_eq!(unknown_tool["error"]["code"], json!(-32602), "{unknown_tool}");
+    assert_eq!(
+        unknown_tool["error"]["code"],
+        json!(-32602),
+        "{unknown_tool}"
+    );
     assert!(
-        unknown_tool["error"]["message"].as_str().unwrap_or("").contains("explode"),
+        unknown_tool["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("explode"),
         "{unknown_tool}"
     );
 
     let unknown_method = server.call(2, "tools/dance", json!({}));
-    assert_eq!(unknown_method["error"]["code"], json!(-32601), "{unknown_method}");
+    assert_eq!(
+        unknown_method["error"]["code"],
+        json!(-32601),
+        "{unknown_method}"
+    );
 
     let _ = std::fs::remove_dir_all(&manager);
 }

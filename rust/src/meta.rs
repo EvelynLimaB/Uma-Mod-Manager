@@ -155,7 +155,8 @@ impl Metadata {
         } else {
             format!("file:{path_text}")
         };
-        let uri = CString::new(uri).map_err(|_| MetaError::InvalidKey("path contains a NUL byte".to_string()))?;
+        let uri = CString::new(uri)
+            .map_err(|_| MetaError::InvalidKey("path contains a NUL byte".to_string()))?;
         let mut handle: *mut c_void = ptr::null_mut();
         let code = unsafe {
             sqlite3_open_v2(
@@ -193,7 +194,10 @@ impl Metadata {
             // Older schemas have no `e` column; fall back to the bundle only.
             Err(MetaError::Query(_)) => {
                 let bundle = self.lookup_bundle_only(asset_path)?;
-                Ok(bundle.map(|bundle| MetadataEntry { bundle, bundle_key: 0 }))
+                Ok(bundle.map(|bundle| MetadataEntry {
+                    bundle,
+                    bundle_key: 0,
+                }))
             }
             Err(other) => Err(other),
         }
@@ -239,7 +243,8 @@ impl Metadata {
         Ok(assets)
     }
 
-    fn lookup(&self, sql: &str, asset_path: &str) -> Result<Option<MetadataEntry>, MetaError> {        let statement = self.prepare(sql)?;
+    fn lookup(&self, sql: &str, asset_path: &str) -> Result<Option<MetadataEntry>, MetaError> {
+        let statement = self.prepare(sql)?;
         let bound = unsafe {
             let text = CString::new(asset_path)
                 .map_err(|_| MetaError::Query("asset path contains a NUL byte".to_string()))?;
@@ -313,7 +318,13 @@ impl Metadata {
             .map_err(|_| MetaError::Query("statement contains a NUL byte".to_string()))?;
         let mut statement: *mut c_void = ptr::null_mut();
         let code = unsafe {
-            sqlite3_prepare_v2(self.handle, sql.as_ptr(), -1, &mut statement, ptr::null_mut())
+            sqlite3_prepare_v2(
+                self.handle,
+                sql.as_ptr(),
+                -1,
+                &mut statement,
+                ptr::null_mut(),
+            )
         };
         if code != SQLITE_OK {
             return Err(MetaError::Query(unsafe { error_message(self.handle) }));
@@ -358,7 +369,9 @@ unsafe fn error_message(handle: *mut c_void) -> String {
     if message.is_null() {
         return "unknown error".to_string();
     }
-    unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(message) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 unsafe fn column_text(statement: *mut c_void, column: c_int) -> String {
@@ -388,7 +401,10 @@ mod tests {
     #[test]
     fn rejects_anything_else() {
         for candidate in ["", "abc", &CURRENT_GLOBAL_KEY[..63]] {
-            assert!(MetadataKey::parse(candidate).is_err(), "accepted {candidate:?}");
+            assert!(
+                MetadataKey::parse(candidate).is_err(),
+                "accepted {candidate:?}"
+            );
         }
     }
 
@@ -404,7 +420,8 @@ mod tests {
             "got {error}"
         );
         assert!(
-            error.to_string().contains("key needs updating") || error.to_string().contains("could not open"),
+            error.to_string().contains("key needs updating")
+                || error.to_string().contains("could not open"),
             "got {error}"
         );
         let _ = fs::remove_file(&path);

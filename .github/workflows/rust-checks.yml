@@ -1,0 +1,37 @@
+name: Rust engine
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "ui/**"
+      - "scripts/**"
+      - "keys.json"
+      - ".github/workflows/rust-checks.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "ui/**"
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      # The suite includes the adversarial and MCP protocol tests, so this also
+      # proves the binary answers a client over stdio.
+      - run: cargo test --all-targets
+
+      - run: cargo clippy --all-targets -- -D warnings

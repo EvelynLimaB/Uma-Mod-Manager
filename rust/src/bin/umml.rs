@@ -147,7 +147,8 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        "detect" => match umml_core::ui_api::detect(&manager) {            Ok(report) => {
+        "detect" => match umml_core::ui_api::detect(&manager) {
+            Ok(report) => {
                 if json {
                     println!("{}", serde_json::to_string(&report).unwrap_or_default());
                 } else if report.found {
@@ -199,7 +200,11 @@ fn main() -> ExitCode {
                                 println!(
                                     "{}{}",
                                     name,
-                                    if name == &summary.profile { "  (default)" } else { "" }
+                                    if name == &summary.profile {
+                                        "  (default)"
+                                    } else {
+                                        ""
+                                    }
                                 );
                             }
                         }
@@ -240,7 +245,10 @@ fn main() -> ExitCode {
             match umml_core::ui_api::check(&manager, &path) {
                 Ok(report) => {
                     if json {
-                        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&report).unwrap_or_default()
+                        );
                     } else {
                         println!(
                             "{} v{} ({})",
@@ -286,7 +294,10 @@ fn main() -> ExitCode {
             match umml_core::ui_api::inspect(&manager, &path) {
                 Ok(report) => {
                     if json {
-                        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&report).unwrap_or_default()
+                        );
                     } else {
                         println!("bundle  {}", report["bundle"].as_str().unwrap_or("?"));
                         match report["target"].as_str() {
@@ -307,7 +318,10 @@ fn main() -> ExitCode {
             }
         }
         "files" => {
-            let Some(mod_id) = positional.first().and_then(|value| value.parse::<i64>().ok()) else {
+            let Some(mod_id) = positional
+                .first()
+                .and_then(|value| value.parse::<i64>().ok())
+            else {
                 eprintln!(
                     "files needs a catalogue submission id. Find one with `{} discover <term>`.",
                     program_name()
@@ -330,7 +344,10 @@ fn main() -> ExitCode {
                                 file.name
                             );
                         }
-                        println!("install one with `{} install {mod_id} <file id>`", program_name());
+                        println!(
+                            "install one with `{} install {mod_id} <file id>`",
+                            program_name()
+                        );
                     }
                     ExitCode::SUCCESS
                 }
@@ -347,7 +364,10 @@ fn main() -> ExitCode {
                         if json {
                             println!("{}", serde_json::to_string(&settings).unwrap_or_default());
                         } else {
-                            println!("{}", serde_json::to_string_pretty(&settings).unwrap_or_default());
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&settings).unwrap_or_default()
+                            );
                         }
                         ExitCode::SUCCESS
                     }
@@ -392,17 +412,18 @@ fn main() -> ExitCode {
                         human_bytes(cache)
                     );
                 } else {
-                    println!(
-                        "{:<28} {:>10}  {:>10}  note",
-                        "mod", "sources", "prepared"
-                    );
+                    println!("{:<28} {:>10}  {:>10}  note", "mod", "sources", "prepared");
                     for entry in &entries {
                         println!(
                             "{:<28} {:>10}  {:>10}  {}",
                             entry.id,
                             human_bytes(entry.sources_bytes),
                             human_bytes(entry.prepared_bytes),
-                            if entry.registered { "" } else { "orphan (no registry entry)" }
+                            if entry.registered {
+                                ""
+                            } else {
+                                "orphan (no registry entry)"
+                            }
                         );
                     }
                     println!("cache {} in downloads", human_bytes(cache));
@@ -416,7 +437,10 @@ fn main() -> ExitCode {
         },
         "info" => {
             let Some(mod_id) = positional.first().cloned() else {
-                eprintln!("info needs a mod id. `{} usage` lists them.", program_name());
+                eprintln!(
+                    "info needs a mod id. `{} usage` lists them.",
+                    program_name()
+                );
                 return ExitCode::from(2);
             };
             let records = match umml_core::claims::load_records(&manager) {
@@ -427,7 +451,10 @@ fn main() -> ExitCode {
                 }
             };
             let Some(record) = records.iter().find(|record| record.id == mod_id) else {
-                eprintln!("unknown mod: {mod_id}. `{} usage` lists them.", program_name());
+                eprintln!(
+                    "unknown mod: {mod_id}. `{} usage` lists them.",
+                    program_name()
+                );
                 return ExitCode::FAILURE;
             };
             let profiles = umml_core::claims::load_profiles(&manager).unwrap_or_default();
@@ -610,7 +637,10 @@ fn main() -> ExitCode {
         "updates" => match umml_core::ui_api::updates(&manager) {
             Ok(entries) => {
                 if json {
-                    println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&entries).unwrap_or_default()
+                    );
                 } else if entries.is_empty() {
                     println!("every installed mod is at its latest catalogue file");
                 } else {
@@ -619,12 +649,19 @@ fn main() -> ExitCode {
                         println!(
                             "{:<24}  {:>10}  {:>10}  {}",
                             entry.id,
-                            entry.current_file.map(|id| id.to_string()).unwrap_or_else(|| "?".to_string()),
+                            entry
+                                .current_file
+                                .map(|id| id.to_string())
+                                .unwrap_or_else(|| "?".to_string()),
                             entry.latest_file,
                             entry.name
                         );
                     }
-                    println!("update one with `{} update {}`", program_name(), entries[0].submission);
+                    println!(
+                        "update one with `{} update {}`",
+                        program_name(),
+                        entries[0].submission
+                    );
                 }
                 ExitCode::SUCCESS
             }
@@ -635,18 +672,14 @@ fn main() -> ExitCode {
         },
         "update" => {
             let Some(target) = positional.first().cloned() else {
-                eprintln!(
-                    "update needs a mod folder, an archive, or a catalogue submission id"
-                );
+                eprintln!("update needs a mod folder, an archive, or a catalogue submission id");
                 return ExitCode::from(2);
             };
             let result = match target.parse::<i64>() {
                 Ok(submission) => {
                     umml_core::ui_api::update_from_submission(&manager, submission, None)
                 }
-                Err(_) => {
-                    umml_core::ui_api::update_from_path(&manager, Path::new(&target), None)
-                }
+                Err(_) => umml_core::ui_api::update_from_path(&manager, Path::new(&target), None),
             };
             match result {
                 Ok(report) => {
@@ -688,7 +721,9 @@ fn main() -> ExitCode {
                 Ok(id) => id,
                 Err(_) => match umml_core::provider::browse(1, 25, &wanted, "updated") {
                     Ok(matches) if matches.is_empty() => {
-                        eprintln!("no submission matches \"{wanted}\". Try `umml discover <term>`.");
+                        eprintln!(
+                            "no submission matches \"{wanted}\". Try `umml discover <term>`."
+                        );
                         return ExitCode::FAILURE;
                     }
                     // The search is fuzzy (it also matches the submitter and the
@@ -720,7 +755,9 @@ fn main() -> ExitCode {
                     }
                 },
             };
-            let file_id = positional.get(1).and_then(|value| value.parse::<i64>().ok());
+            let file_id = positional
+                .get(1)
+                .and_then(|value| value.parse::<i64>().ok());
             match umml_core::ui_api::install(&manager, mod_id, file_id, key.as_deref()) {
                 Ok(report) => {
                     if json {
@@ -759,10 +796,7 @@ fn main() -> ExitCode {
                     } else if entries.is_empty() {
                         println!("no submission matches \"{query}\"");
                     } else {
-                        println!(
-                            "{:<8}  {:<20}  {:>9}  name",
-                            "id", "author", "downloads"
-                        );
+                        println!("{:<8}  {:<20}  {:>9}  name", "id", "author", "downloads");
                         for entry in &entries {
                             let downloads = if entry.downloads > 0 {
                                 entry.downloads.to_string()
@@ -867,7 +901,9 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let Some(key) = key else {
-                eprintln!("prepare needs --key (the metadata key lives in configuration, not in code)");
+                eprintln!(
+                    "prepare needs --key (the metadata key lives in configuration, not in code)"
+                );
                 return ExitCode::from(2);
             };
             let key = match MetadataKey::parse(&key) {
@@ -1172,7 +1208,9 @@ running. A wrong or stale metadata key is reported, never worked around."
 
 /// The game keeps `meta` beside `dat` under `Persistent`.
 fn default_meta(dat: &Path) -> PathBuf {
-    dat.parent().map(|parent| parent.join("meta")).unwrap_or_else(|| PathBuf::from("meta"))
+    dat.parent()
+        .map(|parent| parent.join("meta"))
+        .unwrap_or_else(|| PathBuf::from("meta"))
 }
 
 /// Bytes as a person reads them.

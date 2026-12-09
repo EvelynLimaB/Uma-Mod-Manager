@@ -31,7 +31,10 @@ pub enum LibraryError {
     MissingLibrary(PathBuf),
     UnknownMod(String),
     /// No source file produced a target; the mod cannot be deployed.
-    NothingPrepared { unmapped: usize, not_bundles: usize },
+    NothingPrepared {
+        unmapped: usize,
+        not_bundles: usize,
+    },
 }
 
 impl fmt::Display for LibraryError {
@@ -118,17 +121,21 @@ pub fn prepare_mod(
                 report.targets.push(prepared.target);
             }
             Err(PrepareError::Bundle(BundleError::NotABundle)) => {
-                report
-                    .not_bundles
-                    .push(file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+                report.not_bundles.push(
+                    file.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                );
             }
             // An unreadable bundle is skipped and reported, like the reference
             // build does with its "missing" counter: one bad file must not fail a
             // whole install. If nothing at all prepares, that is still an error.
             Err(PrepareError::Bundle(_)) => {
-                report
-                    .not_bundles
-                    .push(file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+                report.not_bundles.push(
+                    file.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                );
             }
             Err(PrepareError::Unmapped(name)) => report.unmapped.push(name),
             Err(error) => return Err(error.into()),
@@ -169,7 +176,9 @@ fn walk(root: &Path) -> io::Result<Vec<PathBuf>> {
         };
         for entry in entries.filter_map(|entry| entry.ok()) {
             let path = entry.path();
-            let Ok(metadata) = entry.metadata() else { continue };
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
             if metadata.is_dir() {
                 pending.push(path);
             } else if metadata.is_file() {
@@ -222,7 +231,11 @@ mod tests {
         fs::write(root.join("mods.json"), registry.to_string()).expect("registry");
 
         let report = prepare_mod(&root, &metadata, "m").expect("prepare");
-        assert_eq!(report.targets.len(), 4, "all four bundles map in this version");
+        assert_eq!(
+            report.targets.len(),
+            4,
+            "all four bundles map in this version"
+        );
 
         let produced = root.join("prepared/m/1/3G/3GKR4DTP2DFQK44UMBAYGQYEZHSTBSTI");
         let expected_bytes = fs::read(&expected).expect("expected bytes");
