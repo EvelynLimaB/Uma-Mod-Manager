@@ -77,6 +77,8 @@ pub struct ModRow {
     pub name: String,
     pub version: String,
     pub source: String,
+    /// Catalogue submission this mod came from, so the catalogue can offer Update.
+    pub submission: Option<i64>,
     pub state: String,
     /// Whether the selected profile will install this mod.
     pub enabled: bool,
@@ -159,6 +161,7 @@ pub fn library_summary(
                 .map(|source| source.provider.clone())
                 .filter(|provider| !provider.is_empty())
                 .unwrap_or_else(|| "local".to_string()),
+            submission: record.source.as_ref().and_then(|source| source.submission),
             state: if record.files.is_empty() || record.prepared_path.is_empty() {
                 "needs prepare".to_string()
             } else {
@@ -306,6 +309,331 @@ fn find_game_exe(game: &Path) -> Option<PathBuf> {
                     .map(|name| name.to_string_lossy().to_lowercase().contains("uninstall"))
                     .unwrap_or(false)
         })
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpdateReport {
+    pub id: String,
+    pub version: String,
+    pub targets: usize,
+    pub replaced_versions: Vec<String>,
+    pub submission: Option<i64>,
+}
+
+/// Replace an installed mod with a newer package, atomically.
+///
+/// The new version is imported and prepared **next to** the old one; the registry
+/// is rewritten only after both succeeded. A failure anywhere before that leaves
+/// the installed version untouched — the alternative (delete, then install) turns a
+/// failed download into a lost mod.
+pub fn update_from_path(
+    manager: &Path,
+    source: &Path,
+    id_override: Option<&str>,
+) -> Result<UpdateReport, UiError> {
+    update_package(manager, source, id_override, None)
+}
+
+/// Where a package came from, when it came from the catalogue.
+fn update_package(
+    manager: &Path,
+    source: &Path,
+    id_override: Option<&str>,
+    origin: Option<(i64, i64)>,
+) -> Result<UpdateReport, UiError> {
+    if !source.exists() {
+        return Err(UiError::Invalid(format!(
+            "no such file or folder: {}",
+            source.display()
+        )));
+    }
+
+    // Which mod this replaces: an explicit choice, or the folder it was updated
+    // from (`sources/<id>/<version>`), which is how a library copy is re-staged.
+    let expected = id_override
+        .map(str::to_string)
+        .or_else(|| library_id_for(manager, source));
+
+    // Staging lives inside the manager so the final move is a rename, never a
+    // cross-volume copy.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let scratch = manager.join("cache").join(format!("update-{stamp}"));
+    fs::create_dir_all(&scratch)?;
+
+    let outcome = (|| -> Result<UpdateReport, UiError> {
+        let imported = if source.is_dir() {
+            crate::import::import_folder(&scratch, source, expected.as_deref())?
+        } else {
+            crate::import::import_archive(&scratch, source, expected.as_deref())?
+        };
+        if let Some(expected) = &expected {
+            if &imported.id != expected {
+                return Err(UiError::Invalid(format!(
+                    "this package contains {}, not {expected}",
+                    imported.id
+                )));
+            }
+        }
+        // Update replaces; it must not quietly add a second entry for a package the
+        // user believes is an update. Checked before the expensive work, so the
+        // message is about the mistake, not about bundles.
+        let installed = claims::load_records(manager)
+            .map(|records| records.iter().any(|record| record.id == imported.id))
+            .unwrap_or(false);
+        if !installed {
+            return Err(UiError::Invalid(format!(
+                "{} is not installed; use install instead of update",
+                imported.id
+            )));
+        }
+
+        let metadata = open_metadata(manager, None)?;
+        crate::library::prepare_mod(&scratch, &metadata, &imported.id)?;
+
+        let records = claims::load_records(&scratch)?;
+        let staged = records
+            .iter()
+            .find(|record| record.id == imported.id)
+            .ok_or_else(|| {
+                UiError::Invalid(format!("the staged package did not register {}", imported.id))
+            })?;
+
+        commit_update(
+            manager,
+            &StagedUpdate {
+                id: imported.id.clone(),
+                name: imported.name.clone(),
+                version: imported.version.clone(),
+                files: staged.files.clone(),
+                sources: scratch.join("sources").join(&imported.id).join(&imported.version),
+                prepared: scratch.join("prepared").join(&imported.id).join(&imported.version),
+                submission: origin.map(|(submission, _)| submission),
+                file_id: origin.map(|(_, file_id)| file_id),
+            },
+        )
+        .inspect(|report| {
+            if let Some((submission, file_id)) = origin {
+                let _ = note_source(manager, &report.id, submission, Some(file_id));
+            }
+        })
+    })();
+
+    let _ = fs::remove_dir_all(&scratch);
+    outcome
+}
+
+/// Download a catalogue submission and replace the installed mod it belongs to.
+pub fn update_from_submission(
+    manager: &Path,
+    mod_id: i64,
+    file_id: Option<i64>,
+) -> Result<UpdateReport, UiError> {
+    let files = crate::provider::files(mod_id).map_err(UiError::Invalid)?;
+    let entry = match file_id {
+        Some(wanted) => files.iter().find(|file| file.id == wanted),
+        None => files.first(),
+    }
+    .ok_or_else(|| UiError::Invalid(format!("submission {mod_id} has no matching file")))?;
+
+    let safe_name = Path::new(&entry.name)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("download-{mod_id}.bin"));
+    let download = manager.join("cache").join("downloads").join(&safe_name);
+    crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
+
+    let outcome = update_package(manager, &download, None, Some((mod_id, entry.id)));
+    let _ = fs::remove_file(&download);
+    outcome
+}
+
+#[derive(Debug, Serialize)]
+pub struct AvailableUpdate {
+    pub id: String,
+    pub name: String,
+    pub submission: i64,
+    pub current_file: Option<i64>,
+    pub latest_file: i64,
+    pub file_name: String,
+}
+
+/// Which installed mods have a newer file on the catalogue.
+///
+/// "Newer" means a higher file id than the one recorded at install time; a mod
+/// installed before that was recorded has no baseline, so it reports an update.
+pub fn updates(manager: &Path) -> Result<Vec<AvailableUpdate>, UiError> {
+    let records = claims::load_records(manager)?;
+    let mut found = Vec::new();
+    for record in records {
+        let Some(source) = record.source.as_ref() else {
+            continue;
+        };
+        let Some(submission) = source.submission else {
+            continue;
+        };
+        let Ok(files) = crate::provider::files(submission) else {
+            continue;
+        };
+        let Some(latest) = files.iter().max_by_key(|file| file.id) else {
+            continue;
+        };
+        if Some(latest.id) == source.file_id {
+            continue;
+        }
+        found.push(AvailableUpdate {
+            id: record.id,
+            name: record.name,
+            submission,
+            current_file: source.file_id,
+            latest_file: latest.id,
+            file_name: latest.name.clone(),
+        });
+    }
+    Ok(found)
+}
+
+/// The staged files of a new version, ready to be moved into place.
+struct StagedUpdate {
+    id: String,
+    name: String,
+    version: String,
+    files: std::collections::BTreeMap<String, String>,
+    sources: PathBuf,
+    prepared: PathBuf,
+    submission: Option<i64>,
+    file_id: Option<i64>,
+}
+
+/// Move a staged version into the library and repoint the registry.
+///
+/// Order: move sources, move prepared, rewrite the registry, delete the versions
+/// this replaced. Anything failing before the registry write removes what was moved.
+fn commit_update(manager: &Path, staged: &StagedUpdate) -> Result<UpdateReport, UiError> {
+    // Parse before touching the disk: a broken registry must not move anything.
+    let registry = manager.join("mods.json");
+    let current = read_text(&registry).unwrap_or_else(|_| "{\"version\":2,\"mods\":[]}".to_string());
+    let mut document: Value = serde_json::from_str(&current)?;
+    document
+        .get_mut("mods")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| UiError::Invalid("mods.json has no mods array".to_string()))?;
+
+    let sources_root = manager.join("sources").join(&staged.id);
+    let prepared_root = manager.join("prepared").join(&staged.id);
+    fs::create_dir_all(&sources_root)?;
+    fs::create_dir_all(&prepared_root)?;
+
+    let version_dir = unique_version_dir(&sources_root, &staged.version);
+    let sources_target = sources_root.join(&version_dir);
+    let prepared_target = prepared_root.join(&version_dir);
+
+    fs::rename(&staged.sources, &sources_target)?;
+    if let Err(error) = fs::rename(&staged.prepared, &prepared_target) {
+        let _ = fs::remove_dir_all(&sources_target);
+        return Err(error.into());
+    }
+
+    let mut replaced = Vec::new();
+    let mut record = serde_json::Map::new();
+    {
+        let mods = document
+            .get_mut("mods")
+            .and_then(Value::as_array_mut)
+            .ok_or_else(|| UiError::Invalid("mods.json has no mods array".to_string()))?;
+        if let Some(position) = mods
+            .iter()
+            .position(|item| item.get("id").and_then(Value::as_str) == Some(staged.id.as_str()))
+        {
+            // Keep every field this build does not know about (regions, option
+            // groups, compatibility) and replace only what changed.
+            if let Some(existing) = mods[position].as_object() {
+                record = existing.clone();
+                let previous = existing
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if !previous.is_empty() {
+                    replaced.push(previous);
+                }
+            }
+            mods.remove(position);
+        }
+
+        record.insert("id".to_string(), json!(staged.id));
+        record.insert("name".to_string(), json!(staged.name));
+        record.insert("version".to_string(), json!(staged.version));
+        record.insert("files".to_string(), json!(staged.files));
+        record.insert(
+            "prepared_path".to_string(),
+            json!(prepared_target.to_string_lossy()),
+        );
+        record.insert(
+            "source_path".to_string(),
+            json!(sources_target.to_string_lossy()),
+        );
+        let provider = if staged.submission.is_some() { "gamebanana" } else { "local" };
+        record.insert(
+            "source".to_string(),
+            json!({
+                "provider": provider,
+                "submission": staged.submission,
+                "file_id": staged.file_id,
+            }),
+        );
+        mods.push(Value::Object(record));
+    }
+
+    if let Err(error) = atomic_write(&registry, &serde_json::to_vec_pretty(&document)?) {
+        // The registry is the pointer; without it the new version is unreachable.
+        let _ = fs::remove_dir_all(&sources_target);
+        let _ = fs::remove_dir_all(&prepared_target);
+        return Err(error.into());
+    }
+
+    // Only now is the old version unreachable; removing it cannot break the mod.
+    for root in [&sources_root, &prepared_root] {
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.filter_map(|entry| entry.ok()) {
+                if entry.file_name() != std::ffi::OsStr::new(&version_dir) {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
+    }
+
+    Ok(UpdateReport {
+        id: staged.id.clone(),
+        version: staged.version.clone(),
+        targets: staged.files.len(),
+        replaced_versions: replaced,
+        submission: staged.submission,
+    })
+}
+
+/// The mod id encoded in `<manager>/sources/<id>/…`, when that is where the path is.
+fn library_id_for(manager: &Path, source: &Path) -> Option<String> {
+    let sources = manager.join("sources").canonicalize().ok()?;
+    let path = source.canonicalize().ok()?;
+    let rest = path.strip_prefix(&sources).ok()?;
+    rest.components()
+        .next()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+}
+
+/// A directory name that is free under `root`, derived from the version.
+fn unique_version_dir(root: &Path, version: &str) -> String {
+    let base = if version.trim().is_empty() { "0" } else { version };
+    let mut candidate = base.to_string();
+    let mut suffix = 2;
+    while root.join(&candidate).exists() {
+        candidate = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    candidate
 }
 
 /// The profile a command should use when none was given: the first one, or the
@@ -725,7 +1053,7 @@ pub fn install(
     // The archive was only transport: the sources are the copy that matters, and
     // keeping it makes `clean` look like it lies about orphaned bytes.
     let _ = fs::remove_file(&download);
-    note_source(manager, &imported.id, mod_id)?;
+    note_source(manager, &imported.id, mod_id, Some(entry.id))?;
 
     // A mod the user just installed is expected to be on. Leaving it off would
     // make the install look like it did nothing.
@@ -767,8 +1095,13 @@ pub fn restore(manager: &Path, dat: &Path, meta: &Path) -> Result<ApplyReport, U
 }
 
 /// Remember that a mod came from the catalogue, so `info` and the Library do not
-/// call it "local".
-fn note_source(manager: &Path, mod_id: &str, submission: i64) -> Result<(), UiError> {
+/// call it "local", and so a newer upload can be detected.
+fn note_source(
+    manager: &Path,
+    mod_id: &str,
+    submission: i64,
+    file_id: Option<i64>,
+) -> Result<(), UiError> {
     let path = manager.join("mods.json");
     let mut document: Value = serde_json::from_str(&read_text(&path)?)?;
     let Some(mods) = document.get_mut("mods").and_then(Value::as_array_mut) else {
@@ -785,7 +1118,7 @@ fn note_source(manager: &Path, mod_id: &str, submission: i64) -> Result<(), UiEr
     };
     object.insert(
         "source".to_string(),
-        json!({"provider": "gamebanana", "submission": submission}),
+        json!({"provider": "gamebanana", "submission": submission, "file_id": file_id}),
     );
     atomic_write(&path, &serde_json::to_vec_pretty(&document)?)?;
     Ok(())
@@ -1337,6 +1670,98 @@ mod tests {
         // No settings, so the metadata cannot open: a validator must say so rather
         // than report zero targets as if the package were fine.
         assert!(check(&layout.root, &folder).is_err());
+    }
+
+    #[test]
+    fn commit_update_switches_only_after_the_new_version_is_ready() {
+        let layout = Layout::new("update");
+        let sources = layout.root.join("sources").join("x").join("0");
+        let prepared = layout.root.join("prepared").join("x").join("0");
+        fs::create_dir_all(&sources).expect("sources");
+        fs::create_dir_all(&prepared).expect("prepared");
+        fs::write(sources.join("old.bundle"), b"old").expect("old");
+        fs::write(prepared.join("G7"), b"old").expect("old target");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({"version": 2, "mods": [{
+                "id": "x", "name": "X", "version": "0",
+                "regions": ["global"],
+                "files": {"G7/a": "aa"},
+                "prepared_path": prepared.to_string_lossy(),
+            }]})
+            .to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "Default", "enabled": ["x"]}]}).to_string(),
+        )
+        .expect("profiles");
+
+        let staged_sources = layout.root.join("cache/update-1/sources/x/0");
+        let staged_prepared = layout.root.join("cache/update-1/prepared/x/0");
+        fs::create_dir_all(&staged_sources).expect("staged sources");
+        fs::create_dir_all(&staged_prepared).expect("staged prepared");
+        fs::write(staged_sources.join("new.bundle"), b"new").expect("new");
+        fs::write(staged_prepared.join("G7"), b"new").expect("new target");
+
+        let report = commit_update(
+            &layout.root,
+            &StagedUpdate {
+                id: "x".to_string(),
+                name: "X".to_string(),
+                version: "0".to_string(),
+                files: [("G7/b".to_string(), "bb".to_string())].into_iter().collect(),
+                sources: staged_sources,
+                prepared: staged_prepared,
+                submission: None,
+                file_id: None,
+            },
+        )
+        .expect("commit");
+
+        assert_eq!(report.replaced_versions, vec!["0".to_string()]);
+        let registry: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("mods.json")).expect("read"))
+                .expect("json");
+        let mods = registry["mods"].as_array().expect("mods");
+        assert_eq!(mods.len(), 1, "an update replaces the record, it does not add one");
+        assert_eq!(mods[0]["files"]["G7/b"], json!("bb"));
+        assert_eq!(mods[0]["regions"], json!(["global"]), "unknown fields survive");
+        assert!(!layout.root.join("sources").join("x").join("0").exists(), "old sources removed");
+        assert!(!layout.root.join("prepared").join("x").join("0").exists(), "old prepared removed");
+
+        let profiles: Value =
+            serde_json::from_str(&fs::read_to_string(layout.root.join("profiles.json")).expect("read"))
+                .expect("json");
+        assert_eq!(profiles["profiles"][0]["enabled"], json!(["x"]), "enabled state survives");
+    }
+
+    #[test]
+    fn a_broken_registry_stops_an_update_before_anything_moves() {
+        let layout = Layout::new("update-broken");
+        fs::write(layout.root.join("mods.json"), b"{ broken").expect("mods");
+        let staged_sources = layout.root.join("cache/update-1/sources/x/0");
+        let staged_prepared = layout.root.join("cache/update-1/prepared/x/0");
+        fs::create_dir_all(&staged_sources).expect("staged sources");
+        fs::create_dir_all(&staged_prepared).expect("staged prepared");
+
+        let attempt = commit_update(
+            &layout.root,
+            &StagedUpdate {
+                id: "x".to_string(),
+                name: "X".to_string(),
+                version: "0".to_string(),
+                files: Default::default(),
+                sources: staged_sources.clone(),
+                prepared: staged_prepared.clone(),
+                submission: None,
+                file_id: None,
+            },
+        );
+        assert!(attempt.is_err());
+        assert!(staged_sources.exists(), "nothing may move when the registry is unreadable");
+        assert!(staged_prepared.exists());
     }
 
     #[test]

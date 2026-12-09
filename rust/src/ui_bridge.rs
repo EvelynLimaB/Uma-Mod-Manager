@@ -131,6 +131,7 @@ pub fn handle(manager: &Path, body: &str) -> String {
             reply(id, ui_api::inspect(manager, Path::new(path)))
         }
         "audit" => json!({"id": id, "ok": true, "data": audit(manager)}).to_string(),
+        "updates" => reply(id, ui_api::updates(manager)),
         "usage" => reply(id, ui_api::usage(manager)),
         "status" => {
             let running = ui_api::game_running().unwrap_or(false);
@@ -192,6 +193,21 @@ pub fn handle(manager: &Path, body: &str) -> String {
                     text_arg(&args, "region"),
                 ),
             )
+        }
+        "update" => {
+            let path = text_arg(&args, "path");
+            match args.get("id").and_then(Value::as_i64) {
+                Some(submission) => {
+                    let file_id = args.get("fileId").and_then(Value::as_i64);
+                    reply(id, ui_api::update_from_submission(manager, submission, file_id))
+                }
+                None if !path.is_empty() => reply(
+                    id,
+                    ui_api::update_from_path(manager, Path::new(path), None),
+                ),
+                None => json!({"id": id, "ok": false, "error": "update needs a path or a submission id"})
+                    .to_string(),
+            }
         }
         "restore" => {
             let dat = text_arg(&args, "dat");

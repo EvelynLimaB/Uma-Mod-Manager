@@ -27,6 +27,12 @@ pub struct Compatibility {
 pub struct SourceSpec {
     #[serde(default)]
     pub provider: String,
+    /// Catalogue submission this version came from, when it came from one.
+    #[serde(default)]
+    pub submission: Option<i64>,
+    /// The file that was downloaded for it, so a newer upload is detectable.
+    #[serde(default)]
+    pub file_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -17,6 +17,8 @@ Legend: **yes** · `write` = the MCP tool is hidden and refused without
 | page through the catalogue | gap: page 1 only | `--page`, `--limit` | `page`, `perPage` |
 | list a submission's files | file picker in the card | `files <id>` | `files` |
 | install from the catalogue | Install | `install <id> [file]` | `install` (write) |
+| see which mods have a newer file | "update" badge in the list | `updates` | `updates` |
+| update a mod | Update mod (list or Discover) | `update <path\|id>` | `update` (write) |
 | import folder or archive | Import folder/archive, drag & drop | `import <path>` | `import` (write) |
 | decode bundles into targets | automatic | `prepare <id>` | `prepare` (write) |
 | plan, with the asset behind each target | Conflicts tab | `plan` | `plan` |

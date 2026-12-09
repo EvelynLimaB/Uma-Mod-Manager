@@ -19,6 +19,7 @@ let state = {
   activeTargets: 0,
   running: false,
   gameFound: false,
+  updates: [],
   manager: "",
   dat: "",
   search: "",
@@ -89,7 +90,11 @@ if (new URLSearchParams(location.search).has("mock")) {
       if (request.cmd === "library_summary") {
         data = {
           profiles: state.profiles, profile: state.profile,
-          mods: state.mods.map((mod) => ({ ...mod, conflict: mod.id === "local-01" })),
+          mods: state.mods.map((mod) => ({
+            ...mod,
+            conflict: mod.id === "local-01",
+            submission: mod.submission ?? (mod.id === "gamebanana-638345" ? 638345 : null),
+          })),
           total_bytes: state.mods.reduce((sum, mod) => sum + (mod.bytes || 0), 0),
           cache_bytes: state.totalBytes,
           pending: state.mods.filter((mod) => mod.enabled).length,
@@ -134,8 +139,14 @@ if (new URLSearchParams(location.search).has("mock")) {
       } else if (request.cmd === "prepare") {
         data = { id: request.args.id, targets: ["a", "b"], unmapped: [], not_bundles: [] };
       } else if (request.cmd === "install") {
-        state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280 });
+        state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280, submission: request.args.id });
         data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
+      } else if (request.cmd === "update") {
+        data = { id: "dad-rudolf", version: "1", targets: 4, replaced_versions: ["0"], submission: request.args.id };
+      } else if (request.cmd === "updates") {
+        data = state.mods.some((mod) => mod.id === "gamebanana-638345")
+          ? [{ id: "gamebanana-638345", name: "dad rudolf glasses on", submission: 638345, current_file: 1, latest_file: 2, file_name: "dad_rudolf_v2.zip" }]
+          : [];
       } else if (request.cmd === "launch") {
         window.__lastLaunch = request.args || {};
         data = { app_id: "3224770", via: "steam", started: true };
@@ -211,7 +222,13 @@ function renderMods() {
       <td>${escapeHtml(mod.version)}</td>
       <td>${escapeHtml(mod.source)}</td>
       <td class="numeric">${formatBytes(mod.bytes)}</td>
-      <td class="state ${mod.state === "ready" ? "" : "warn"}">${escapeHtml(mod.state)}${mod.conflict ? ' <span class="badge warn" title="another enabled mod writes the same target">conflict</span>' : ""}</td>`;
+      <td class="state ${mod.state === "ready" ? "" : "warn"}">${escapeHtml(mod.state)}${
+        mod.conflict
+          ? ' <span class="badge warn" title="another enabled mod writes the same target">conflict</span>'
+          : ""
+      }${state.updates.some((update) => update.id === mod.id)
+          ? ' <span class="badge warn" title="the catalogue has a newer file">update</span>'
+          : ""}</td>`;
     row.querySelector("input").addEventListener("click", (event) => {
       event.stopPropagation();
       toggleMod(mod.id, event.target.checked);
@@ -287,6 +304,13 @@ function select(id) {
   // A mod whose preparation failed (rotated metadata key, a bad bundle) can be
   // retried here instead of being unstuck only from a terminal.
   document.getElementById("prepare").hidden = !mod || mod.state !== "needs prepare";
+
+  const available = mod && state.updates.find((update) => update.id === mod.id);
+  const updateButton = document.getElementById("update");
+  updateButton.hidden = !available;
+  if (available) {
+    updateButton.title = `the catalogue has a newer file: ${available.file_name}`;
+  }
   resetRemove();
 }
 
@@ -438,6 +462,30 @@ document.getElementById("prepare").addEventListener("click", async () => {
   }
   const targets = (response.data.targets || []).length;
   resultText(`prepared ${id} — ${targets} target(s), ${(response.data.unmapped || []).length} unmapped`);
+  await load();
+});
+
+document.getElementById("update").addEventListener("click", async () => {
+  const available = state.updates.find((update) => update.id === state.selectedId);
+  if (!available) {
+    resultText("no update available for this mod");
+    return;
+  }
+  const button = document.getElementById("update");
+  button.disabled = true;
+  button.textContent = "updating…";
+  const response = await call("update", {
+    id: available.submission,
+    fileId: available.latest_file,
+  });
+  button.disabled = false;
+  button.textContent = "Update mod";
+  if (!response || !response.ok) {
+    resultText(`update failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  const data = response.data;
+  resultText(`updated ${data.id} to v${data.version} — ${data.targets} target(s)`);
   await load();
 });
 
@@ -625,12 +673,17 @@ async function loadDiscover() {
     const card = document.createElement("article");
     card.className = "card";
     card.dataset.id = entry.id;
+    const installed = state.mods.find((mod) => mod.submission === entry.id);
     card.innerHTML = `
       <h3>${escapeHtml(entry.name)}</h3>
       <p class="meta">${escapeHtml(entry.author)} · ${escapeHtml(entry.category)}</p>
       <p class="meta">${entry.downloads > 0 ? `${entry.downloads} downloads` : "downloads not hydrated"} · id ${entry.id}</p>
       <div class="card-actions">
-        <button class="button primary" data-install="${entry.id}">Install</button>
+        ${
+          installed
+            ? `<button class="button" data-update="${entry.id}">Update</button>`
+            : `<button class="button primary" data-install="${entry.id}">Install</button>`
+        }
       </div>`;
     list.appendChild(card);
   }
@@ -651,9 +704,12 @@ document.getElementById("discover-prev").addEventListener("click", () => {
 });
 
 document.getElementById("discover-list").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-install]");
+  const updateButton = event.target.closest("[data-update]");
+  const installButton = event.target.closest("[data-install]");
+  const button = updateButton || installButton;
   if (!button) return;
-  const id = Number(button.dataset.install);
+  const updating = Boolean(updateButton);
+  const id = Number(updating ? button.dataset.update : button.dataset.install);
   const card = button.closest(".card");
   const note = (text) => {
     let line = card.querySelector("[data-note]");
@@ -703,20 +759,28 @@ document.getElementById("discover-list").addEventListener("click", async (event)
   }
 
   button.disabled = true;
-  button.textContent = "installing…";
-  note("downloading, importing and preparing…");
+  button.textContent = updating ? "updating…" : "installing…";
+  note(
+    updating
+      ? "downloading, preparing the new version beside the old one…"
+      : "downloading, importing and preparing…"
+  );
   const args = { id };
   if (fileId) args.fileId = fileId;
-  const response = await call("install", args);
+  const response = await call(updating ? "update" : "install", args);
   if (!response || !response.ok) {
     button.disabled = false;
-    button.textContent = "Install";
+    button.textContent = updating ? "Update" : "Install";
     note(`failed: ${response ? response.error : "no bridge"}`);
     return;
   }
   const data = response.data;
-  button.textContent = "installed";
-  note(`${data.id} v${data.version} — ${data.targets} target(s), enabled`);
+  button.textContent = updating ? "updated" : "installed";
+  note(
+    updating
+      ? `${data.id} v${data.version} — ${data.targets} target(s); replaced ${(data.replaced_versions || []).join(", ") || "nothing"}`
+      : `${data.id} v${data.version} — ${data.targets} target(s), enabled`
+  );
   await load();
 });
 
@@ -858,11 +922,22 @@ async function load() {
     renderMods();
     if (!state.selectedId && state.mods.length) select(state.mods[0].id);
     else if (state.selectedId) select(state.selectedId);
+    refreshUpdates();
   } else {
     document.getElementById("game-pill").textContent = "bridge error";
     console.error("library_summary failed", response);
     renderMods();
   }
+}
+
+// The catalogue is asked in the background: a slow provider must not hold up the
+// library, and a failure only means "no update badges today".
+async function refreshUpdates() {
+  const response = await call("updates");
+  if (!response || !response.ok) return;
+  state.updates = response.data || [];
+  renderMods();
+  if (state.selectedId) select(state.selectedId);
 }
 
 window.__ummlBoot = load;

@@ -75,6 +75,14 @@ fn tools() -> Vec<Tool> {
             required: vec!["id"],
         },
         Tool {
+            name: "updates",
+            command: "updates",
+            write: false,
+            description: "Installed mods whose catalogue submission has a newer file.",
+            properties: json!({}),
+            required: vec![],
+        },
+        Tool {
             name: "usage",
             command: "usage",
             write: false,
@@ -158,6 +166,18 @@ fn tools() -> Vec<Tool> {
             description: "Create an empty profile.",
             properties: json!({"name": {"type": "string"}}),
             required: vec!["name"],
+        },
+        Tool {
+            name: "update",
+            command: "update",
+            write: true,
+            description: "Replace an installed mod with a newer package or catalogue file. The new version is prepared beside the old one and switched only if it succeeds.",
+            properties: json!({
+                "path": {"type": "string", "description": "local folder or archive"},
+                "id": {"type": "number", "description": "catalogue submission id"},
+                "fileId": {"type": "number"}
+            }),
+            required: vec![],
         },
         Tool {
             name: "install",

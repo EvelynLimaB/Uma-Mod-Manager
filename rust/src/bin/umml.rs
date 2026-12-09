@@ -42,7 +42,7 @@ fn main() -> ExitCode {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
             | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
-            | "inspect" => command = argument,
+            | "inspect" | "update" | "updates" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--manager" => {
                 index += 1;
@@ -607,6 +607,72 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "updates" => match umml_core::ui_api::updates(&manager) {
+            Ok(entries) => {
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&entries).unwrap_or_default());
+                } else if entries.is_empty() {
+                    println!("every installed mod is at its latest catalogue file");
+                } else {
+                    println!("{:<24}  {:>10}  {:>10}  name", "mod", "installed", "latest");
+                    for entry in &entries {
+                        println!(
+                            "{:<24}  {:>10}  {:>10}  {}",
+                            entry.id,
+                            entry.current_file.map(|id| id.to_string()).unwrap_or_else(|| "?".to_string()),
+                            entry.latest_file,
+                            entry.name
+                        );
+                    }
+                    println!("update one with `{} update {}`", program_name(), entries[0].submission);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "update" => {
+            let Some(target) = positional.first().cloned() else {
+                eprintln!(
+                    "update needs a mod folder, an archive, or a catalogue submission id"
+                );
+                return ExitCode::from(2);
+            };
+            let result = match target.parse::<i64>() {
+                Ok(submission) => {
+                    umml_core::ui_api::update_from_submission(&manager, submission, None)
+                }
+                Err(_) => {
+                    umml_core::ui_api::update_from_path(&manager, Path::new(&target), None)
+                }
+            };
+            match result {
+                Ok(report) => {
+                    if json {
+                        println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                    } else {
+                        println!(
+                            "updated {} to v{} — {} target(s), replaced {}",
+                            report.id,
+                            report.version,
+                            report.targets,
+                            if report.replaced_versions.is_empty() {
+                                "nothing".to_string()
+                            } else {
+                                report.replaced_versions.join(", ")
+                            }
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "install" => {
             // Accept an id or a name: the id only comes from the catalogue, and a
             // user who has the name should not be sent back to search for it.
@@ -1058,6 +1124,8 @@ Commands
   detect                 Find the game and record its paths
   launch                 Start the game (through Steam when it knows the app id)
   install <id|name>      Download from the catalogue, import, prepare, enable
+  update <path|id>       Replace an installed mod atomically: prepare the new version
+                         beside the old one and switch only when it succeeds
   import <path>          Import a folder or archive, then prepare it
   prepare <mod-id>       Prepare an already imported mod
   discover [query]       Search the catalogue; --page and --limit page through it
@@ -1072,6 +1140,7 @@ Commands
   disable <mod-id>       Disable a mod in the selected profile
   profile list           Show profiles
   profile create <name>  Create an empty profile
+  updates                List installed mods with a newer catalogue file
   info <mod-id>          Show one mod: source, targets, prepared path, profiles
   usage                  Disk used by each mod, and orphans
   delete <mod-id>        Delete a mod's files and its registry entry
