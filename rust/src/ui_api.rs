@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fmt;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Debug)]
 pub enum UiError {
@@ -175,10 +175,67 @@ pub struct InstallReport {
     pub unmapped: usize,
 }
 
+/// Open the metadata with the first key that actually works.
+///
+/// Order: the key the caller passed, the key in settings, the built-in snapshot.
+/// Opening is the test, so a stale key is skipped instead of failing the whole
+/// command — and the day all of them fail, the message says what to do.
+pub fn open_metadata(manager: &Path, explicit: Option<&str>) -> Result<crate::meta::Metadata, UiError> {
+    let settings = settings_get(manager).unwrap_or_else(|_| json!({}));
+    let path = settings
+        .get("meta_path")
+        .and_then(|value| value.as_str())
+        .map(std::path::PathBuf::from)
+        // A fresh install may not have recorded a metadata path yet; the game
+        // keeps `meta` beside `dat` under `Persistent`.
+        .or_else(|| {
+            settings
+                .get("dat_path")
+                .and_then(|value| value.as_str())
+                .map(std::path::Path::new)
+                .and_then(|dat| dat.parent())
+                .map(|parent| parent.join("meta"))
+        })
+        .filter(|path| path.is_file())
+        .ok_or_else(|| {
+            UiError::Invalid(
+                "the metadata database is not configured; detect the installation first".to_string(),
+            )
+        })?;
+
+    let mut candidates: Vec<String> = Vec::new();
+    for value in [
+        explicit.map(str::to_string),
+        settings.get("meta_key").and_then(|value| value.as_str()).map(str::to_string),
+        Some(crate::meta::DEFAULT_GLOBAL_KEY.to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !value.trim().is_empty() && !candidates.iter().any(|item| item == &value) {
+            candidates.push(value);
+        }
+    }
+
+    let mut last_error = String::new();
+    for value in candidates {
+        let key = crate::meta::MetadataKey::parse(&value)
+            .map_err(|error| UiError::Invalid(error.to_string()))?;
+        match crate::meta::Metadata::open(&path, &key) {
+            Ok(metadata) => return Ok(metadata),
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(UiError::Invalid(format!(
+        "could not open the metadata with the configured or built-in key ({last_error}). \
+         If the game was updated, set the new key in Settings."
+    )))
+}
+
 /// Download one submission, import it and prepare it, in one step.
 ///
-/// Preparation needs the metadata key, which rotates with maintenance; it comes
-/// from the caller or from settings, never from a constant here.
+/// Preparation opens the metadata with the first key that works, so the common
+/// case needs no configuration at all.
 pub fn install(
     manager: &Path,
     mod_id: i64,
@@ -200,24 +257,7 @@ pub fn install(
     crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
 
     let imported = crate::import::import_archive(manager, &download, None)?;
-
-    let settings = settings_get(manager)?;
-    let meta_key = key
-        .map(str::to_string)
-        .or_else(|| settings.get("meta_key").and_then(|value| value.as_str()).map(str::to_string))
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| UiError::Invalid("the metadata key is not configured; set it in Settings".to_string()))?;
-    let key = crate::meta::MetadataKey::parse(&meta_key)?;
-
-    let meta_path = settings
-        .get("meta_path")
-        .and_then(|value| value.as_str())
-        .map(PathBuf::from)
-        .filter(|path| path.is_file())
-        .ok_or_else(|| UiError::Invalid("the metadata database is not configured".to_string()))?;
-
-    let metadata = crate::meta::Metadata::open(&meta_path, &key)
-        .map_err(|error| UiError::Invalid(error.to_string()))?;
+    let metadata = open_metadata(manager, key)?;
     let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
 
     Ok(InstallReport {

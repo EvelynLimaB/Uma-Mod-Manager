@@ -175,8 +175,7 @@ pub fn audit(manager: &Path) -> Vec<Check> {
         ));
     }
 
-    let settings = handle(manager, r#"{"id":3,"cmd":"settings_get"}"#);
-    let parsed: Value = serde_json::from_str(&settings).unwrap_or(json!({}));
+    let settings = handle(manager, r#"{"id":3,"cmd":"settings_get"}"#);    let parsed: Value = serde_json::from_str(&settings).unwrap_or(json!({}));
     let ok = parsed.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let dat = parsed.pointer("/data/dat_path").and_then(Value::as_str).unwrap_or("");
     let meta = parsed.pointer("/data/meta_path").and_then(Value::as_str).unwrap_or("");
@@ -186,8 +185,12 @@ pub fn audit(manager: &Path) -> Vec<Check> {
         format!("dat_path {} · meta {} ", if dat.is_empty() { "missing" } else { "present" }, if meta.is_empty() { "missing" } else { "present" }),
     ));
 
-    let unknown = handle(manager, r#"{"id":4,"cmd":"nonsense"}"#);
-    let parsed: Value = serde_json::from_str(&unknown).unwrap_or(json!({}));
+    match ui_api::open_metadata(manager, None) {
+        Ok(_) => checks.push(Check::new("metadata opens", true, "settings or built-in key")),
+        Err(error) => checks.push(Check::new("metadata opens", false, error.to_string())),
+    }
+
+    let unknown = handle(manager, r#"{"id":4,"cmd":"nonsense"}"#);    let parsed: Value = serde_json::from_str(&unknown).unwrap_or(json!({}));
     checks.push(Check::new(
         "unknown command is rejected",
         parsed.get("ok") == Some(&json!(false)),
@@ -251,10 +254,17 @@ mod tests {
     fn audits_a_healthy_library() {
         let layout = Layout::new("audit");
         let checks = audit(&layout.root);
-        let failed: Vec<_> = checks.iter().filter(|check| !check.passed).collect();
+        // The synthetic layout has no metadata database, so that one check is
+        // expected to fail here; it is exercised against a real library by
+        // `umml selftest`.
+        let failed: Vec<_> = checks
+            .iter()
+            .filter(|check| !check.passed && check.name != "metadata opens")
+            .collect();
         assert!(failed.is_empty(), "{failed:?}");
         assert!(checks.iter().any(|check| check.name == "plan:Default"));
         assert!(checks.iter().any(|check| check.name == "settings"));
+        assert!(checks.iter().any(|check| check.name == "metadata opens"));
     }
 
     #[test]

@@ -77,6 +77,15 @@ pub enum MetaError {
     Query(String),
 }
 
+/// Global metadata key, as published by the community tools on 2026-12-08.
+///
+/// There is no official source: this value rotates with every game maintenance
+/// and is maintained by the ecosystem (UmaViewer publishes it in its config;
+/// UMML hard-codes it). It is a starting point, not a guarantee — the key in
+/// settings wins, and a wrong key is reported as a stale key instead of a crash.
+pub const DEFAULT_GLOBAL_KEY: &str =
+    "c753a5e8f5f78294f7fef57df4a14ffbf9a896cea1d4e09947e0d904e7fde8eaf0";
+
 /// A 32-byte key, kept as lowercase hex so it can be stored in configuration.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MetadataKey(String);
