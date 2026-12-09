@@ -167,6 +167,17 @@ Unverified: whether the `.a` suffix is universal, the meaning of column `s`, and
 the full table inventory beyond `a` and `c` (`c` looks platform-related:
 `//Windows`, `//Android`).
 
+## UI
+
+`ui/` is the visual contract: Library, Discover, Conflicts and Settings, no
+framework and no build step, every colour behind a CSS variable so a user can
+drop in a theme. Settings carries the metadata-key field, because that key
+rotates with maintenance.
+
+Verified in the browser: renders, no console errors, and the theme control swaps
+the palette. **Not wired to the core** — the Tauri shell and its commands are the
+next step.
+
 ## Next steps, in order
 
 1. ~~Spike A~~ — passed: `unityfs` reads the real bundle and its `m_Name`.
