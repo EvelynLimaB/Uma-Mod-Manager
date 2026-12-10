@@ -28,12 +28,15 @@ writes lives there (sources, prepared, baselines, active.json, logs).
 Packaging (binaries + ui + README in one zip):
 
 ```powershell
-pwsh -File scripts/package.ps1     # dist/umml-<version>-windows-x64-unsigned.zip
+pwsh -File scripts/package.ps1          # dist/umml-<version>-windows-x64-unsigned.zip
+pwsh -File scripts/build-installer.ps1  # dist/umml-<version>-windows-x64-setup.exe (Inno Setup 6)
 ```
 
-Until a certificate exists the zip carries an `-unsigned` suffix, and the package
-contains `SHA256SUMS.txt`; the hash of the zip itself is written next to it. With
-`-Sign` and a certificate the suffix disappears (see `docs/SIGNING.md`).
+The UI is compiled into `umml_ui` (`include_bytes!`), so the binary runs alone; the
+optional `--ui <folder>` points it at a folder for live front-end work. Until a
+certificate exists the zip carries an `-unsigned` suffix, and the package contains
+`SHA256SUMS.txt`; the hash of each asset is published next to it. With `-Sign` and a
+certificate the suffix disappears (see `docs/SIGNING.md`).
 
 ## Reading order
 

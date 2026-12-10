@@ -123,10 +123,12 @@ The window is the graphical interface. For the command line, run `umml help`."
         }
     }
 
-    let root = argument("--ui")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("ui"));
-    let root = root.canonicalize().unwrap_or(root);
+    // The UI is compiled into the binary, so the program is one file that works
+    // alone. `--ui` still points at a folder for development (live edits).
+    let served = argument("--ui").map(|folder| {
+        let folder = PathBuf::from(folder);
+        folder.canonicalize().unwrap_or(folder)
+    });
     let manager = argument("--manager")
         .map(PathBuf::from)
         .unwrap_or_else(default_manager);
@@ -140,7 +142,6 @@ The window is the graphical interface. For the command line, run `umml help`."
         .build(&event_loop)
         .expect("window");
 
-    let served = root.clone();
     let webview = WebViewBuilder::new()
         .with_custom_protocol("umml".into(), move |_id, request| {
             let path = request.uri().path().trim_start_matches('/').to_string();
@@ -150,18 +151,31 @@ The window is the graphical interface. For the command line, run `umml help`."
                 path
             };
 
-            let candidate = served.join(&path);
-            let resolved = match candidate.canonicalize() {
-                Ok(resolved) => resolved,
-                Err(_) => return respond(404, "text/plain", b"not found".to_vec()),
-            };
-            // Confine every read to the UI directory.
-            if !resolved.starts_with(&served) || !resolved.is_file() {
-                return respond(404, "text/plain", b"not found".to_vec());
+            if let Some(served) = &served {
+                let candidate = served.join(&path);
+                let resolved = match candidate.canonicalize() {
+                    Ok(resolved) => resolved,
+                    Err(_) => return respond(404, "text/plain", b"not found".to_vec()),
+                };
+                // Confine every read to the UI directory.
+                if !resolved.starts_with(served) || !resolved.is_file() {
+                    return respond(404, "text/plain", b"not found".to_vec());
+                }
+                return match fs::read(&resolved) {
+                    Ok(bytes) => respond(200, content_type(&path), bytes),
+                    Err(error) => respond(500, "text/plain", error.to_string().into_bytes()),
+                };
             }
-            match fs::read(&resolved) {
-                Ok(bytes) => respond(200, content_type(&path), bytes),
-                Err(error) => respond(500, "text/plain", error.to_string().into_bytes()),
+
+            let embedded: Option<&'static [u8]> = match path.as_str() {
+                "index.html" => Some(include_bytes!("../../../ui/index.html")),
+                "app.js" => Some(include_bytes!("../../../ui/app.js")),
+                "theme.css" => Some(include_bytes!("../../../ui/theme.css")),
+                _ => None,
+            };
+            match embedded {
+                Some(bytes) => respond(200, content_type(&path), bytes.to_vec()),
+                None => respond(404, "text/plain", b"not found".to_vec()),
             }
         })
         .with_drag_drop_handler({

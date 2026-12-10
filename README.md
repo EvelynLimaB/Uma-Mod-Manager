@@ -14,15 +14,18 @@
 ## Download the Rust engine (Windows, Global)
 
 1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v)
-   and take the latest `umml-<version>-windows-x64-unsigned.zip`.
-2. Verify it against `SHA256SUMS.txt` (published next to the zip):
-   `Get-FileHash <zip> -Algorithm SHA256`.
-3. Unzip the whole package and run **`Run.cmd`**.
-4. Windows may warn that the publisher is unknown — the build is not code-signed.
-   `Run.cmd` explains what to do if the executable is blocked outright.
+   and take `umml-<version>-windows-x64-setup.exe`.
+2. Run it. It installs for the current user only (no administrator prompt) and adds
+   a Start Menu entry; a desktop shortcut is optional.
+3. Verify the download first if you like:
+   `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS.txt`.
+4. Prefer no installer? Take the portable `...-unsigned.zip`, unzip it and run
+   `Run.cmd`.
 
-Data lives in `%LOCALAPPDATA%\UMML Manager`; uninstalling means deleting the folder.
-Scope: Global server, Windows x64. Linux builds but is not polished.
+The build is not code-signed: Windows may warn that the publisher is unknown.
+`Run.cmd` (portable) and the release notes say what to do if the executable is
+blocked outright. Data lives in `%LOCALAPPDATA%\UMML Manager`; uninstalling removes
+the program, and deleting that folder removes the data. Scope: Global, Windows x64.
 
 > Make installing mods safe and boring, and make creating mods easy enough that more people actually make them.
 

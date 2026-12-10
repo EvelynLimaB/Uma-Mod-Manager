@@ -30,6 +30,12 @@ jobs:
       - name: Package
         run: pwsh -File scripts/package.ps1
 
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        run: pwsh -File scripts/build-installer.ps1
+
       # SignPath Foundation (free for OSS) signs server-side. Enable after the
       # application is approved and the secrets exist; see docs/SIGNING.md.
       #
@@ -49,6 +55,7 @@ jobs:
         with:
           files: |
             dist/umml-*-windows-x64*.zip
+            dist/umml-*-setup.exe
             dist/SHA256SUMS.txt
           # The first paragraph is the part users need before running anything.
           body: |

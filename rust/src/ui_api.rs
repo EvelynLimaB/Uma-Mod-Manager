@@ -479,7 +479,8 @@ pub struct AvailableUpdate {
 /// "Newer" means a higher file id than the one recorded at install time; a mod
 /// installed before that was recorded has no baseline, so it reports an update.
 pub fn updates(manager: &Path) -> Result<Vec<AvailableUpdate>, UiError> {
-    let records = claims::load_records(manager)?;
+    // A fresh library has no registry yet; that is an empty list, not an error.
+    let records = claims::load_records(manager).unwrap_or_default();
     let mut found = Vec::new();
     for record in records {
         let Some(source) = record.source.as_ref() else {
