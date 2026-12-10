@@ -249,13 +249,20 @@ Fuzzing is not covered: `cargo-fuzz` needs libFuzzer, which does not run on Wind
 
 `scripts/package.ps1` builds the three binaries (`umml`, `umml_ui`, `umml-mcp`)
 into a staging target directory and **moves** them into `dist/umml-<version>-windows-x64/`
-along with `ui/`, `keys.json`, `SURFACES.md` and a README that explains the
-unsigned-binary risk. Moving instead of copying is deliberate: on this machine a
-copy of an unsigned build is refused by Windows (`access denied`), while a file
-built or renamed in place runs.
+along with `ui/`, `keys.json`, `SURFACES.md`, `Run.cmd` and a README. Moving
+instead of copying is deliberate: on this machine a copy of an unsigned build is
+often refused by Windows (`access denied`), while a file built or renamed in place
+runs.
 
-Verified: the packaged `umml.exe help`, `umml_ui.exe --version` and an MCP
-`initialize` handshake all work from the dist folder; the zip is 8.1 MB.
+`scripts/build-installer.ps1` (Inno Setup 6) turns that folder into
+`umml-<version>-windows-x64-setup.exe`: per-user install under
+`%LOCALAPPDATA%\Programs`, Start Menu entry, optional desktop shortcut, uninstaller.
+The UI is compiled into `umml_ui`, so the program does not need the `ui/` folder.
+
+Verified: the setup runs silently, installs, the installed `umml.exe --version`
+prints `umml 0.1.0`, and the uninstaller removes everything. The portable zip stays
+as an alternative. Both assets and their SHA-256 lines are published by
+`rust-release.yml` on a `rust-v*` tag.
 
 ## Next steps, in order
 
