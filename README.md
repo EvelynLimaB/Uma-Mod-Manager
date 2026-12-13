@@ -17,6 +17,8 @@ It is a fork and continuation of [UMML / UmaMusume Mod Loader](https://github.co
 
 No user should need to manually prepare or re-prepare a mod. That is internal plumbing and belongs inside the Manager rather than beside the Apply button.
 
+![The Discover tab: a grid of mod covers with title, author, category and an Install button on each, an NSFW toggle, a search box and page navigation](docs/images/window.png)
+
 | I want to… | Go here |
 |---|---|
 | **install it and play** | [Install](#install-windows-global) |
@@ -51,6 +53,20 @@ zip has the same binaries beside `Run.cmd`.
 > **The build is not code-signed.** Windows may warn that the publisher is unknown, and some
 > machines go further and refuse the executable outright. `Run.cmd` (portable) and the release
 > notes say exactly what to do in that case — read them before assuming the app is broken.
+
+> [!TIP]
+> **If launching says "Access is denied".** That is the unsigned-build block, and Windows gives no
+> other detail. In order:
+>
+> 1. Right-click the executable, **Properties**, tick **Unblock**, apply, try again. This is the
+>    Windows procedure for files it marked as downloaded.
+> 2. Check whether your antivirus quarantined it, and if so restore it and exclude the program
+>    folder.
+> 3. Fall back to the portable zip and start `Run.cmd`. It prints this same advice without closing
+>    the window, which at least tells you the block happened.
+>
+> Only the third one was reproduced here. The first two are the documented procedures, not
+> something this project measured.
 
 > [!NOTE]
 > **Where your stuff lives.** Everything the manager writes is in `%LOCALAPPDATA%\UMML Manager`:
