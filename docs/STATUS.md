@@ -70,6 +70,16 @@ The reference build restored all four files byte-identically from baselines the
 Rust wrote, which also proves the baseline format is compatible in both
 directions.
 
+### 2026-12-13, second run, reported not measured
+
+The installed `0.2.2` build was used again on the same client: mods applied, game
+launched, played in-game, "works without problems". Recorded as a field report and
+nothing more. It carries no counts, no `active.json` snapshot and no before/after
+comparison, and the report did not say whether restore was exercised in this
+sitting. It adds a second independent observation of the apply path; it does not
+add evidence about undo, about every target rendering, or about stability over
+time.
+
 ## Environment
 
 ```
