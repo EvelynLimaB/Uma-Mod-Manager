@@ -1,0 +1,55 @@
+Chapter one. The map. lib.rs is the table of contents.
+
+One library. Three programs.
+
+Here is the confusion that stops almost everybody who opens a Rust project of this size.
+
+You see three files in bin. umml, umml_ui, umml-mcp. And you see nineteen more files sitting loose in src. So which one is the actual program?
+
+None of them. Hmph. The actual program is lib.rs.
+
+In Rust, one project can be two things at once. A library, and several binaries. The binaries are nothing but shells. The intelligence lives in the library, and each binary is a different door into the same house.
+
+Think of a building. The library is the building. The binaries are the doors. A service door, a front door, a back door. Nobody enters the building from the door. The door is not the building. But visitors come through the front, cargo comes through the service door, and the back door is where the guard walks.
+
+Now, where the analogy breaks. Doors in a building all do the same thing. These do not. The command line speaks text. The window draws a window. The MCP server talks JSON to an AI agent. Different doors, different protocols.
+
+What they share is the building. The same engine, the same rules, the same lock.
+
+And that is not tidiness, it is survival. Here is the disaster it prevents. The window allowing an apply while the game is running, and the command line refusing. If each door carried its own copy of that rule, one of them would drift. So the rule is one function, and all three doors call it.
+
+The table of contents.
+
+lib.rs in this project does exactly one thing. It declares modules. A list of mod and a couple of pub use. If you want to know what the program is made of, that file answers in twenty lines.
+
+Adopt that habit in your own code. Whoever opens a project for the first time does not start with the most interesting file. They start with the index. Give them an index.
+
+And the reading order is danger first. That is not my preference, it is documented and it is deliberate. The files that can damage an installation come before the files that decode things, and those come before the surfaces.
+
+Why not follow the user's happy path? Because the happy path flatters you. Click, install, apply. The danger lives in the alleys. What if the file on disk is no longer ours. What if the path tries to leave the game folder. What if the process dies halfway.
+
+Learn a program by its happy path and you will extend it along its happy path, and the happy path is exactly where bugs are born. Somebody who writes a mod manager without studying the alleys will, with luck, only waste a user's afternoon. Without luck, they lose the mods.
+
+Three words that appear in every file, and that scare people for no reason.
+
+mod is a module. A file can be a module. It is a divider, not a class.
+
+pub is visibility. Without pub, an item exists only inside its own module. That is not bureaucracy, it is the difference between can use and can depend on. Everything public is a promise you will have to carry later.
+
+use is a name shortcut. It loads nothing at runtime. It is an abbreviation, like a nickname.
+
+And here is what does not exist in this project, on purpose. No class. No inheritance. No objects. There are structs, which are data, and functions, which are behavior. When the project needs many things with the same shape, it uses an enum. And chapter four is about that, because that is where the prettiest part of the language lives.
+
+Now the question I promised to end every chapter with. What would break if the library did not exist?
+
+If those three binaries were three separate projects, you would have three copies of the rule that a running game accepts no writes. Three copies of the ownership check. Three chances to drift. And on the day they drifted, the user would lose their mods through one of them and not the other, and nobody would ever find out which.
+
+Recap.
+
+The program is the library. The binaries are doors.
+
+lib.rs is the summary. Read the project by its summary.
+
+The reading order is danger first, because that is where the bug is born.
+
+Next chapter. We know there is a house. So let us walk into the strangest room in it, the one that stores no files at all, because all it stores is a fingerprint. Ehh? Interested now, are you.

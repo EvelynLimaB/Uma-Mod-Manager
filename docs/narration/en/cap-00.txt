@@ -1,0 +1,53 @@
+Understanding the Program.
+
+Chapter zero. The problem before the code.
+
+Everybody asks how to install a mod.
+
+Hmph. Wrong question.
+
+The question that actually decides whether you keep your mods or lose them is this one. How do you uninstall a mod after the game has already written over the files on top of it?
+
+Ehh? You did not think about that one, did you. Nobody does. Installing feels like progress, and uninstalling feels like failure, so people only plan the half that feels good.
+
+And the answer is uncomfortable. You can only undo what you can prove you wrote yourself.
+
+The game rewrites a file called meta every time it launches. It changes the contents. It does not ask permission. So if your mod manager decided, I will only restore when the game version matches, it would refuse to undo exactly at the moment you need it most.
+
+Think about that irony for a second. The emergency button, broken because the world moved on after the accident. Not broken by a bug. Broken by design, by a rule that sounded careful.
+
+So the rule here is different. It is not the game version that authorizes an undo. It is ownership. For every file it wrote, the program keeps a fingerprint, a hash. When it restores, it compares. Still exactly what we wrote? Then we restore it. Changed? Then it was never ours to touch.
+
+Hold on to that sentence. It comes back in about eight chapters, and every time it comes back, it is saving somebody's afternoon.
+
+Now, why a rewrite at all. Not because Rust is fashionable, and if that is why you are here, I am about to disappoint you.
+
+The project keeps two code trees. The old one, in Python, and this one, in Rust. The Python tree was not deleted. It is frozen in place, on purpose, with one specific job. It is the behavioral oracle. When you are unsure what the Rust version should do in some bizarre situation, you run that situation in Python and you obey the result.
+
+Not because Python is better. Because it survived years of real use, carrying decisions nobody ever wrote down. Rewriting from scratch, my way, is like replacing the plumbing in a house and deciding to reinvent where the pipes go. You find every hidden function of the old house the moment the water does not come up.
+
+Three failures paid for the rewrite.
+
+One. Failing late and quietly. A script that treats everything as text, that discovers the path did not exist at step three, after it already touched the game.
+
+Two. Failing in the middle. A program that copies a thousand files and dies at seven hundred has no way back. The game is left in a state that is neither the original nor the mod, and nobody can tell you what happened.
+
+Three. Trusting without verifying. A downloaded file is content from a stranger. It can be malicious. It can expand to twenty gigabytes. It can have a name Windows refuses to create.
+
+Rust is here for those three. The language makes you declare what can go wrong, and the compiler refuses to let you forget it. That is not a promise that the program is correct. It is a promise that the question, what happens if this fails, was asked before anyone ran it.
+
+Not bad, as a starting point. Do not get proud yet.
+
+What is on the other side. Nineteen source files. A command line. A native window. A server that AI agents use to drive the same program. And one hundred and fifty eight automated tests.
+
+Nineteen files, and not one of them exists because it looked nice in a diagram. Each answers a specific question, and I will show you which, in order. The order is not alphabetical and it is not by size. It is danger first. The files that can destroy somebody's installation come before the pretty ones.
+
+Recap, and then we move.
+
+Undoing depends on ownership, not on version.
+
+The frozen Python tree is the oracle, not the enemy.
+
+Rust was not an aesthetic choice. It was a choice to fail early, fail completely, or not fail at all.
+
+Next chapter. Nineteen files, and one of them is nothing but an index. We start there, because it teaches the thing that trips up almost everybody in Rust. The library and the program are not the same object.
