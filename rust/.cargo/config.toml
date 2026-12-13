@@ -1,0 +1,12 @@
+# Static C runtime.
+#
+# A dynamically linked CRT (vcruntime140.dll) makes every binary depend on the
+# Microsoft Visual C++ Redistributable being installed. A clean Windows does not
+# have it, and the failure is a bare 0xC0000135 ("DLL not found") before any of our
+# code runs — measured in Windows Sandbox on 2026-12-13.
+#
+# Static CRT removes that dependency at the cost of a slightly larger binary. The
+# `cc` build of sqlite3mc follows the same flag (`crt-static`), so the C code agrees.
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

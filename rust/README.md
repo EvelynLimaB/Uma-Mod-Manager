@@ -90,6 +90,7 @@ ones that decode, then the surfaces.
 | adversarial | `cargo test --test adversarial --test adversarial_deep` | the code refuses to escape, panic or trust garbage |
 | journey | `pwsh -File ..\scripts\user-journey.ps1` | an empty folder becomes an installed, planned, deleted mod |
 | mutations | `cargo mutants --file src/safety.rs` | the suite depends on those lines doing their job |
+| clean machine | `pwsh -File ..\scripts\verify-clean-machine.ps1` | installs and starts on a fresh Windows Sandbox (no VC++ redist, default Defender) |
 | audit | `umml selftest` | read-only check of a real library |
 
 `fixtures/` holds six behaviour fixtures (interrupted recovery, stale baseline,

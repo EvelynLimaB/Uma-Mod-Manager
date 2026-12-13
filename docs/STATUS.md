@@ -299,6 +299,11 @@ as an alternative. Both assets and their SHA-256 lines are published by
   `cargo build --target-dir <dir>`; cargo-produced binaries there run.
   Consequence for shipping: an unsigned 9.6 MB binary can be silently denied by
   a user's machine, with no message from our code. Code signing is the real fix.
+- A clean Windows does not ship the Visual C++ redistributable. A dynamically linked
+  CRT made `umml.exe` exit `0xC0000135` before running any of our code; measured in
+  Windows Sandbox on 2026-12-13. Builds now use `-C target-feature=+crt-static`
+  (`rust/.cargo/config.toml`), and `scripts/verify-clean-machine.ps1` reproduces the
+  check in one command.
 - Later the same evening the block widened: binaries that had run (including the
   package built from them) were denied on the next attempt, and a package unzipped
   into a fresh folder was denied in all three executables. So it is a verdict over
