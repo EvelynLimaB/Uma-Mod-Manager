@@ -31,10 +31,13 @@ REF = os.environ.get(
 )
 REF_TEXT = os.environ.get("LURE_REF_TEXT", "")
 
-TEXT = (
-    "Everybody asks how to install a mod. "
-    "(laugh) Wrong question. "
-    "(sigh) The question that actually decides whether you keep your mods is a different one."
+TEXT = os.environ.get(
+    "LURE_TEXT",
+    (
+        "Everybody asks how to install a mod. "
+        "(laugh) Wrong question. "
+        "(sigh) The question that actually decides whether you keep your mods is a different one."
+    ),
 )
 
 TRIM_DB = -45.0

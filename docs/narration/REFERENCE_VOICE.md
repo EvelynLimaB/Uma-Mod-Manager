@@ -53,12 +53,17 @@ well as the timbre, so a whispered reference makes a whispered course.
 | # | position in source | length | speech | steady | voicing | pitch | verdict |
 |---|---|---|---|---|---|---|---|
 | 1 | 8:38 – 8:46 | 8.5 s | 97% | 5.4 dB | **48%** | 173 Hz | soft, near whisper — rejected |
-| 2 | 7:11 – 7:20 | 9.0 s | 97% | 7.3 dB | 68% | 207 Hz | alternate |
-| 3 | 8:58 – 9:07 | 8.8 s | 94% | 6.4 dB | **74%** | 171 Hz | **chosen** |
+| 2 | 7:11 – 7:20 | 9.0 s | 97% | 7.3 dB | 68% | 207 Hz | **chosen** — brightest delivery, contains a real laugh |
+| 3 | 8:58 – 9:07 | 8.8 s | 94% | 6.4 dB | **74%** | 171 Hz | cleanest voicing, kept as the fallback |
 
 Highest speech coverage was not the best clip: candidate 1 was the least voiced of
 the three. Coverage measures "is somebody talking", voicing measures "is it speech
 or breath" — and only the second one decides the register of the whole course.
+
+Candidate 2 won over the cleanest one because the person who will listen to ninety
+minutes of this preferred its delivery, and wanted the laugh available. Candidate 3
+stays on disk as the fallback if the laugh in the reference starts leaking into the
+narration.
 
 Clips were normalised to -20 LUFS (`loudnorm`, true peak -1.5 dB) because the source
 master sits about 22 dB below the usual level, and cloning from a quiet reference
@@ -68,10 +73,26 @@ carries that quietness into every generated file.
 
 | | |
 |---|---|
-| file | `%LOCALAPPDATA%\tts\ref\ref-candidate-3-norm.wav` |
-| length | 8.8 s |
-| normalised | mean -17.2 dB, peak -1.6 dB |
-| transcript | **pending** — supplied by the project owner, word for word |
+| file | `%LOCALAPPDATA%\tts\ref\ref-candidate-2-norm.wav` |
+| length | 9.0 s |
+| normalised | mean -19.3 dB, peak -1.5 dB |
+| laugh | 6.5 s into the clip |
+| transcript | supplied by the project owner, word for word |
+| permission | personal use and study only, as recorded above |
+
+Transcript, exactly as spoken, with the laugh where it lands (the words during the laugh
+are part of the transcript, not a note about it):
+
+```
+You don't ask me for anything. Not even affection. And I don't even need to give it
+to you. And you are (laugh) totally contempt.
+```
+
+Two things in there are deliberately ugly, because a transcript is not editing: "totally
+contempt" is ungrammatical and stays as spoken, and the laugh sits *between* "you are"
+and those words because that is where it happens. Fixing either one would make the
+generated speech skip or repeat words, and the failure looks like a model defect rather
+than a data error.
 
 Lure requires the exact transcript of the reference clip. A transcript that does not
 match makes the generated speech skip or repeat words, and the error is not obvious
