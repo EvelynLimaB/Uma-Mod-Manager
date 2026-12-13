@@ -122,6 +122,34 @@ input, select {
 .button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 .button.danger { color: var(--danger); }
 
+/* Micro-feedback: the details are what make the interface feel finished. */
+.button,
+.tab,
+.mods tbody tr,
+.card {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease,
+    transform 60ms ease;
+}
+.button:active:not(:disabled) { transform: translateY(1px); }
+.button:disabled { opacity: 0.55; cursor: default; }
+.button:disabled:hover { border-color: var(--line); }
+.mods tbody tr:active { background: var(--panel-alt); }
+
+.tab:focus-visible,
+.button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card:hover { border-color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .button, .tab, .mods tbody tr, .card { transition: none; }
+}
+
 .split { display: grid; grid-template-columns: 1fr 320px; gap: 14px; align-items: start; }
 
 .mods {
@@ -210,6 +238,9 @@ input, select {
 .footer { display: flex; justify-content: space-between; margin-top: 14px; }
 
 .grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 14px; }
+.advanced { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.advanced summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.advanced .field { margin-top: 10px; }
 
 .cards {
   display: grid;

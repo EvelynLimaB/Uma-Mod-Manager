@@ -148,20 +148,22 @@
           <small>The asset archive. Detection fills this in; a manual value is never
           overwritten by a guess.</small>
         </label>
-        <label class="field wide">
-          <span>Metadata database</span>
-          <input id="meta-path" placeholder="…\Persistent\meta">
-          <small>Used to map a mod's bundle to a game target. Encrypted or already
-          decrypted, both work.</small>
-        </label>
-        <label class="field wide">
-          <span>Metadata key</span>
-          <input id="meta-key" placeholder="blank: use the built-in or published key">
-          <small>The game rotates this key with maintenance. Leave it blank and the
-          manager tries the configured, built-in and published keys until one opens
-          the database.</small>
-        </label>
-        <label class="field wide">
+        <details class="advanced wide">
+          <summary>Advanced (normally automatic)</summary>
+          <label class="field wide">
+            <span>Metadata database</span>
+            <input id="meta-path" placeholder="…\Persistent\meta">
+            <small>Used to map a mod's bundle to a game target. Encrypted or already
+            decrypted, both work.</small>
+          </label>
+          <label class="field wide">
+            <span>Metadata key</span>
+            <input id="meta-key" placeholder="blank: use the built-in or published key">
+            <small>The game rotates this key with maintenance. Leave it blank and the
+            manager tries the configured, built-in and published keys until one opens
+            the database.</small>
+          </label>
+        </details>        <label class="field wide">
           <span>Manager folder</span>
           <input id="manager-path" readonly>
           <small>Library, profiles and backups. Nothing here is written by the game.</small>

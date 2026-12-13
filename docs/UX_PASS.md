@@ -89,6 +89,23 @@ an opinion says so.
 P1 (restore button, drag & drop, live game pill) and P2 (sort, filters) are
 unchanged and remain the next slice.
 
+## A neuroscience lens (video: "the neuroscience behind apps that feel 10x better")
+
+Five principles, and where this UI stood against each. The transcript was pulled with
+`yt-dlp` (auto-captions, so wording is approximate).
+
+| principle | what it means | state here |
+|---|---|---|
+| **cross-modal perception** | quality is read from tiny details | buttons had no transition, no pressed state, no visible focus → **fixed** |
+| **habituation** | repeated things stop being noticed | update badges exist; still no "what changed since last time" → partial |
+| **predictive processing** | familiar patterns feel free; surprises feel broken | two-click confirm is not a familiar pattern → **deliberate divergence**, the label names the state; revisit with native dialogs |
+| **occupied vs unoccupied time** | an explained wait feels shorter | install now says `downloading 10.0 MB…`; apply says `Applying N changes…`; still no real progress bar → **partial** |
+| **Hick's law** | too many options stall a decision | Settings showed the metadata key to everyone → **moved under "Advanced (normally automatic)"** |
+
+Measured in the browser: `transition` is present on buttons, the advanced block is
+closed by default with both fields inside, and the apply label reads
+`Apply 1 change`.
+
 ## What this plan deliberately does not do
 
 - No drag-to-reorder: this build has no load order, and inventing one before the

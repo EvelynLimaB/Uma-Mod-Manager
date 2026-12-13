@@ -625,8 +625,9 @@ document.getElementById("apply").addEventListener("click", async () => {  if (!s
   }
 
   const button = document.getElementById("apply");
+  const changes = state.pending || 0;
   button.disabled = true;
-  button.textContent = "applying…";
+  button.textContent = changes ? `Applying ${changes} change${changes === 1 ? "" : "s"}…` : "applying…";
   const response = await call("apply", { dat: state.dat, profile: state.profile });
   button.disabled = false;
   button.textContent = "Apply profile";
@@ -740,6 +741,7 @@ document.getElementById("discover-list").addEventListener("click", async (event)
       return;
     }
     const list = files.data || [];
+    card.__files = list;
     if (list.length > 1) {
       const select = document.createElement("select");
       select.dataset.file = "1";
@@ -762,10 +764,13 @@ document.getElementById("discover-list").addEventListener("click", async (event)
 
   button.disabled = true;
   button.textContent = updating ? "updating…" : "installing…";
+  // A wait with a size attached feels shorter than a wait with nothing.
+  const chosenFile = (card.__files || []).find((file) => file.id === fileId) || (card.__files || [])[0];
+  const size = chosenFile && chosenFile.size > 0 ? formatBytes(chosenFile.size) : "";
   note(
     updating
-      ? "downloading, preparing the new version beside the old one…"
-      : "downloading, importing and preparing…"
+      ? `downloading${size ? ` ${size}` : ""}, preparing the new version beside the old one…`
+      : `downloading${size ? ` ${size}` : ""}, importing and preparing…`
   );
   const args = { id };
   if (fileId) args.fileId = fileId;
