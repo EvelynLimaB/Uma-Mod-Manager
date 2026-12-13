@@ -1,0 +1,94 @@
+`meta.rs`, `bundle.rs`, `prepare.rs`: traduzir sem quebrar.
+
+O arquivo que o mod traz não é o arquivo que o jogo lê. Ele é parecido, tem o mesmo conteúdo
+útil, e está codificado de um jeito que o jogo não aceita.
+
+Então o programa precisa fazer três perguntas, em ordem:
+
+Um: qual é o nome interno deste pacote? Dois: esse nome corresponde a qual arquivo do jogo? Três:
+como eu transformo os bytes?
+
+Três arquivos, uma pergunta cada. E essa divisão não é organização: é depuração. Quando algo dá
+errado, saber qual das três falhou é a diferença entre cinco minutos e uma tarde.
+
+Um arquivo de mod é um *AssetBundle* do Unity , o formato que o motor da Unity usa para empacotar
+asset. Dentro dele existe uma tabela, e nela está o nome do pacote.
+
+O programa lê só o que precisa: a classe cento e quarenta e dois, que é a classe de AssetBundle.
+O resto é ignorado.
+
+Ler só o necessário não é preguiça. É superfície de ataque menor. Todo parser que tenta entender
+tudo é um parser que quebra com entrada estranha. Aqui, entrada estranha deve produzir erro, nunca
+pânico.
+
+E "nunca pânico" tem consequência prática: pânico em Rust aborta o processo (ou desenrola, mas o
+resultado é o mesmo para o usuário: fechou). Um mod malformado não pode fechar o gerenciador no
+meio de uma escrita. Então o parser devolve Result em cada leitura de byte, e existe teste
+específico com bundle hostil , um arquivo truncado, com tamanho absurdo declarado no cabeçalho.
+
+Esse teste é um dos seis adversariais mais profundos do projeto. Ele existe porque alguém, um dia,
+vai baixar um mod corrompido. Isso não é hipótese remota: é rotina.
+
+O jogo mantém um banco de dados , SQLite , que mapeia caminho de asset para pacote. E ele é
+criptografado, com uma variante de SQLite que aceita chave na própria URI de conexão.
+
+Duas consequências de projeto, e a segunda é a boa.
+
+Primeira: para abrir, você precisa da chave. Segunda: a chave muda. Ela roda com a manutenção
+do jogo.
+
+Aqui a tentação é embutir a chave no código compilado. E é o que muita gente faz. O problema
+aparece no dia em que a chave muda: todo mundo que baixou o programa fica sem funcionar, e a única
+saída é uma versão nova. Você transformou uma mudança de dados em um release emergencial.
+
+A decisão do projeto é o oposto: a chave é fornecida pelo chamador. Ela não mora no motor. Ela
+chega por parâmetro , na linha de comando é a flag de chave, na janela vem das configurações , e
+se estiver velha, o programa produz erro acionável: diz que a chave provavelmente mudou e o que
+fazer. Não entra em pânico, não pede build novo.
+
+O nome disso é separar política de mecanismo. O mecanismo (abrir SQLite criptografado) é do motor.
+A política (qual é a chave de hoje) é do mundo lá fora, e muda sem aviso.
+
+A cadeia, em quatro passos:
+
+Ler o nome do pacote. Procurar esse nome na tabela. Descobrir o caminho de destino e a chave de
+decodificação daquele pacote. Decodificar.
+
+A decodificação é uma operação simples chamada XOR: byte a byte, você combina o conteúdo com uma
+sequência derivada da chave. Não é criptografia séria , é ofuscação. E isso muda tudo sobre como
+você deve tratá-la: não é um segredo a proteger, é uma transformação a reproduzir.
+
+O detalhe que mais confunde quem começa: existem dois offsets diferentes. Um diz de onde o
+nome do pacote começa a ser lido; outro diz a partir de qual byte o conteúdo codificado
+começa , e esse é duzentos e cinquenta e seis. Antes disso, o arquivo está no formato do Unity e
+não deve ser tocado.
+
+E o critério de aceitação é o mais duro possível: igualdade byte a byte com o arquivo que o
+build antigo gerou. Não é "o jogo abriu". Não é "parece certo". É comparação binária.
+
+Por que tão exigente? Porque "o jogo abriu" é um teste que passa com noventa e nove por cento do
+arquivo correto. A textura pode estar trocada, o modelo pode estar com um osso no lugar errado, e
+o jogo abre. Só o byte a byte pega isso.
+
+O último dessa turma é o que faz o trabalho em lote: pega cada pacote de um mod importado,
+decodifica, e grava no cache de preparados, registrando os hashes na biblioteca.
+
+E ele tem uma regra de honestidade: cada pacote ou vira alvo preparado, ou é reportado como
+falha. Não existe "seguiu em frente sem avisar". O relatório diz quantos passaram, quantos
+falharam e por quê.
+
+Isso importa porque o usuário precisa saber que o mod dele foi preparado parcialmente. Meia
+instalação silenciosa é o começo de um bug de textura roxa.
+
+"Tradutor" sugere julgamento, interpretação. Aqui não tem nenhum. O programa não entende o
+conteúdo: ele aplica uma transformação bit a bit e confere o resultado contra um arquivo de
+referência. Se a referência sumir, o programa não tem opinião , e é por isso que o critério byte a
+byte é registrado como teste, não como intuição.
+
+Três perguntas separadas: nome, destino, transformação. Três arquivos, um erro isolado por vez.
+Chave fornecida pelo chamador: mudança de dado não vira release emergencial.
+Aceitação é igualdade byte a byte, porque "o jogo abriu" é um teste frouxo.
+
+Agora o programa olha para fora. Duas coisas externas: o catálogo da internet e a pasta do jogo no
+seu disco. Duas lições diferentes , e uma delas é sobre o que não fazer com conteúdo de
+terceiro.

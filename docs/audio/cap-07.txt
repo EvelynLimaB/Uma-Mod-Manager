@@ -1,0 +1,60 @@
+`baseline.rs`: o tipo como prova.
+
+Toda verificação que depende de alguém lembrar vai falhar um dia. Não por incompetência: por
+segunda-feira.
+
+Você escreve uma função que restaura. E escreve no comentário: "chame verify antes". Um ano
+depois, alguém novo no projeto escreve outro caminho de restauração, não lê o comentário, e o bug
+existe. O comentário era boa intenção, não garantia.
+
+Rust permite transformar boa intenção em garantia estrutural. E baseline.rs faz exatamente isso.
+
+Existe o tipo do baseline não verificado, e existe o tipo do baseline verificado. São tipos
+diferentes. A função que restaura só aceita o segundo.
+
+Como você consegue o segundo? Só por uma função: a de verificação. Não existe outro caminho. Não
+tem construtor público que fabrique o tipo verificado a partir do nada.
+
+Consequência: a restauração sem verificação não compila. Não é "não deveria". Não compila.
+
+Isso tem nome no mundo da programação: *typestate* , o tipo carrega o estado, e a máquina de
+estados fica no sistema de tipos. Vale memorizar porque você vai reconhecer em vários projetos
+sérios, e é uma das coisas que Rust faz melhor que quase toda linguagem.
+
+Onde a analogia quebra: esse token não prova nada sobre o mundo real. Ele prova que o código
+chamou a verificação. Se a verificação estiver com bug, você tem um token bonito e um resultado
+errado. Tipo não substitui teste; tipo elimina categoria inteira de erro de programação.
+
+Existe também um tipo para o hash, e ele só nasce pela função que valida o formato.
+
+Por que não usar texto e conferir depois? Porque "depois" é sempre "em algum lugar". A regra
+passa a depender de todos os pontos do programa lembrarem. Com tipo próprio, um digest malformado
+não consegue existir como valor. A verificação acontece na porta de entrada, uma vez.
+
+E tem uma ligação direta com o diário: o registro de snapshot usa um opcional no campo de hash.
+Por quê? Porque string vazia não é digest. No Python, campo vazio virava "" e o código
+tinha que checar "é vazio ou é hash?" em cada leitura. Aqui, ou tem Some(hash), ou não tem hash
+nenhum. O Option torna a diferença entre "ausente" e "vazio" impossível de confundir.
+
+Quando o baseline é de outra versão, o programa não diz "erro". Ele devolve um erro específico,
+com nome próprio.
+
+Isso parece detalhe. É o que decide se a mensagem na tela vai ser útil. "Ocorreu um erro" é a
+mesma mensagem para senha errada e para disco cheio. Erro nomeado permite que a interface diga:
+"o baseline guardado é de outra versão do jogo; capture de novo". Um usuário consegue agir com
+isso. Ninguém consegue agir com "erro".
+
+restore confere o payload contra o digest antes de tocar no disco. Se o arquivo guardado
+corrompeu , HD com setor ruim, sync interrompido, antivírus que "quis ajudar" , a restauração
+falha antes de estragar. E o estado atual do jogo continua o que era.
+
+Isso é a mesma filosofia de novo, agora no nível do byte: não escreva nada que você não tenha
+verificado hoje.
+
+Dois tipos no lugar de um comentário: a restauração sem verificação não compila.
+Digest é tipo, não texto. Option distingue ausente de vazio.
+Erro nomeado é o que permite mensagem útil na tela.
+
+Tipos impedem erro de programação. Mas não impedem o erro mais humano de todos: duas pessoas
+usando o programa ao mesmo tempo. É o capítulo da ordem, e é o mais longo do curso , porque é
+onde tudo junto finalmente roda.

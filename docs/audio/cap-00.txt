@@ -1,0 +1,64 @@
+O problema antes do código.
+
+Todo mundo pergunta como instalar um mod. A pergunta que realmente importa é outra:
+como se desinstala um mod quando o jogo já reescreveu os arquivos em cima?
+
+Essa é a pergunta que dá origem ao programa inteiro. E a resposta é desconfortável: você só
+consegue desfazer aquilo que você comprovadamente escreveu.
+
+O jogo, ao abrir, reescreve um arquivo chamado meta. Ele muda o conteúdo. Ele não pede licença.
+Se o seu gerenciador de mods decidisse "só restauro se a versão do jogo bater", ele iria se
+recusar a desfazer exatamente no momento em que você mais precisa desfazer. Pensa na ironia:
+o botão de socorro quebrado porque o mundo mudou depois do acidente.
+
+Então a regra do projeto é outra. Não é a versão do jogo que autoriza desfazer.
+É a posse. O programa guarda, para cada arquivo que ele escreveu, uma impressão digital ,
+um hash. Na hora de restaurar, ele compara. Se o arquivo ainda é o que ele escreveu, ele
+restaura. Se mudou, não era dele para mexer.
+
+Guarda essa frase, porque ela volta em vários capítulos:
+
+> Desfazer depende de posse, não de versão.
+
+O projeto tem duas árvores de código: a antiga, em Python, e esta, em Rust. A árvore em Python
+não foi apagada. Ela está congelada ali de propósito, e tem um papel específico: é o
+oráculo de comportamento. Ou seja: quando você tem dúvida sobre o que o Rust deve fazer numa
+situação esquisita, você roda a situação no Python e obedece ao resultado. Não porque Python é
+melhor, mas porque ele já sobreviveu a anos de uso real e carrega decisões que ninguém documentou.
+
+Isso é uma decisão de engenharia, e é uma decisão que economiza meses. Reescrever "do zero, do
+meu jeito" é como trocar o encanamento da casa e decidir reinventar onde ficam os canos. Você
+vai descobrir cada função escondida da casa antiga só quando a água não subir.
+
+O que o Rust veio consertar:
+
+Primeira falha: falhar tarde e em silêncio. Script que trata tudo como texto, que descobre
+que o caminho não existia só na terceira etapa, depois de já ter mexido no jogo.
+
+Segunda falha: falhar no meio. Um programa que copia mil arquivos e morre no 700 não tem
+volta. O jogo fica num estado que não é o original nem é o mod. Ninguém sabe o que aconteceu.
+E o usuário, com razão, culpa o programa.
+
+Terceira falha: confiar sem verificar. Arquivo baixado é conteúdo de terceiro. Ele pode ser
+malicioso, pode ter vinte gigabytes, pode ter um nome que o Windows não aceita. Um programa que
+trata download como "só um zip" é um programa que um dia vai ser usado de arma contra o próprio
+usuário.
+
+Rust entra por causa dessas três, e não por moda. A linguagem te obriga a declarar o que pode dar
+errado , e o compilador não deixa você esquecer. Isso não é garantia de programa correto. É
+garantia de que a pergunta "o que acontece se isso falhar?" foi feita antes de rodar.
+
+Uma pasta com 19 arquivos de código. Um programa de linha de comando. Uma janela nativa. Um
+servidor que agentes de IA usam para operar o mesmo programa. E 158 testes automáticos.
+
+Nenhum desses 19 arquivos existe por gosto pessoal. Cada um deles responde a uma pergunta
+específica, e eu vou te mostrar qual, em ordem. A ordem não é alfabética nem por tamanho:
+é perigo primeiro. Os arquivos que podem destruir a instalação de alguém vêm antes dos
+arquivos bonitos.
+
+Desfazer depende de posse, não de versão do jogo.
+O Python congelado é o oráculo: ele decide o comportamento esperado.
+Rust não foi escolha estética; foi escolha para falhar cedo, falhar inteiro ou não falhar.
+
+Dezenove arquivos. Um deles é só um índice. Vamos começar por ele, porque é o que ensina a coisa
+mais importante de um projeto Rust: a biblioteca e o programa não são a mesma coisa.

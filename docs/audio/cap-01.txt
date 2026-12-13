@@ -1,0 +1,70 @@
+O mapa: `lib.rs` é o sumário.
+
+Aqui está uma confusão que trava quase todo mundo que abre um projeto Rust grande.
+
+Você vê três arquivos em src/bin/: umml.rs, umml_ui.rs e umml-mcp.rs. E vê outros
+dezessete arquivos soltos em src/. Qual é o programa verdadeiro?
+
+Resposta: nenhum deles é. O programa verdadeiro é src/lib.rs.
+
+Em Rust, um projeto pode ser duas coisas ao mesmo tempo: uma biblioteca (lib.rs) e vários
+binários (src/bin/*.rs). Os binários são só cascas. A inteligência mora na biblioteca,
+e cada binário é uma porta de entrada diferente para a mesma casa.
+
+Comparação: pense num prédio. A biblioteca é o prédio. Os binários são as portas , porta de
+serviço, porta da frente, porta dos fundos. Ninguém "entra no prédio da porta"; a porta não é o
+prédio. Mas pela porta da frente entram visitas, pela de serviço entra carga, e a dos fundos é
+onde o vigia circula.
+
+Onde a analogia quebra: as portas de um prédio fazem a mesma coisa. Aqui, não. O umml fala
+texto na linha de comando, o umml_ui desenha uma janela, e o umml-mcp conversa JSON com um
+agente de IA. Portas diferentes, protocolos diferentes. O que elas compartilham é o prédio:
+o mesmo motor, as mesmas regras, o mesmo lock.
+
+E isso não é organização por estética. É o que impede o seguinte desastre: a janela permitir
+aplicar mods com o jogo aberto, e a linha de comando não. Se cada porta tivesse a sua cópia da
+regra, uma delas ia divergir. Aqui, a regra é uma função só, e as três portas chamam ela.
+
+O lib.rs deste projeto faz uma coisa só: declara módulos. Uma lista de mod e alguns
+pub use. Se você quiser saber do que o programa é feito, esse arquivo te dá a resposta em
+vinte linhas.
+
+Isso é uma convenção que vale a pena adotar no seu próprio código. Quem abre o projeto pela
+primeira vez não começa pelo arquivo mais interessante: começa pelo índice. Dê um índice a ele.
+
+A documentação do projeto lista os arquivos em ordem, e a justificativa é literalmente essa:
+primeiro os que podem danificar uma instalação, depois os que decodificam, depois as superfícies.
+
+Por que essa ordem e não a ordem do fluxo do usuário? Porque o fluxo do usuário te leva pelo
+caminho fácil , clique, instala, aplica. O perigo mora nos becos: e se o arquivo já não for o
+nosso? E se o caminho tentar sair da pasta do jogo? E se o processo morrer no meio?
+
+Se você aprender o programa pelo caminho fácil, você vai incrementar no caminho fácil, e o
+caminho fácil é onde os bugs nascem. Quem escreve gerenciador de mods e não estudou os becos
+primeiro vai, com sorte, só perder o tempo de alguém. Sem sorte, perde os mods.
+
+Rust tem três palavras que aparecem em todo arquivo e que assustam sem motivo.
+
+mod é um módulo. Um arquivo pode ser um módulo. É divisória, não é classe.
+
+pub é visibilidade. Sem pub, o item só existe dentro do módulo dele. Isso não é
+burocracia: é a diferença entre "pode usar" e "pode depender". Tudo que é público é uma promessa
+que você vai ter que carregar depois.
+
+use é atalho de nome. Não carrega nada em tempo de execução. É abreviação, tipo apelido.
+
+E uma coisa que não existe aqui, e é intencional: não há classe, não há herança, não há objeto.
+Existem estruturas (dados) e funções (comportamento). Quando o projeto precisa que algo
+se comporte como "um monte de coisas com a mesma cara", ele usa enum , e o capítulo 4 é sobre
+isso, porque é ali que mora a parte mais bonita da linguagem.
+
+Se os três binários fossem três projetos separados: três cópias da regra de "jogo aberto não
+recebe escrita", três cópias da verificação de posse, três chances de divergir. E, no dia em que
+divergissem, o usuário perderia os mods por uma delas e não pela outra. Ninguém ia descobrir qual.
+
+O programa é a biblioteca; os binários são portas.
+lib.rs é o sumário; leia por ele.
+A ordem de leitura é perigo primeiro, porque é no beco que o bug nasce.
+
+Agora que sabemos que existe uma casa, vamos ao primeiro cômodo , e é o cômodo mais estranho de
+todos, porque ele não guarda arquivo nenhum. Ele guarda uma impressão digital.

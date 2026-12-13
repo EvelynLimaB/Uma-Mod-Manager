@@ -1,0 +1,76 @@
+Como você incrementa.
+
+Uma capacidade nova é quase sempre quatro edições pequenas. O projeto documenta isso, e a
+documentação está certa:
+
+Um. Uma função tipada na camada de comandos. Recebe dados de verdade, devolve estrutura.
+Comportamento mora aqui.
+
+Dois. Um caso na ponte, com o nome do comando que a janela vai usar.
+
+Três. Um verbo na linha de comando , e, se a operação escreve, uma ferramenta no servidor de
+agentes marcada como escrita, para ela nascer desligada.
+
+Quatro. Um teste que falha sem a sua mudança. Essa parte é a que separa mudança de
+progresso. Teste escrito depois do código tende a testar o que o código faz, não o que deveria
+fazer.
+
+Se a operação pode perder trabalho do usuário, existe um quinto requisito, e ele não é negociável:
+se ela falhar, o disco tem que estar no estado em que estava.
+
+Não crie um caminho novo para o disco que fure a ponte. Não duplique uma checagem na interface
+achando que está sendo mais seguro , duplicar é como as três portas divergem. Não relaxe um bloqueio
+sem aceitar o diagnóstico ruim que vem junto. E não escreva o "limpar" como caso especial que pula
+o protocolo de transação: o caminho de emergência não pode ser o menos testado.
+
+Não vou dar solução; isso seria roubar a parte que ensina.
+
+Fácil. Adicione um comando de leitura: listar quantas capas estão no cache e quantos bytes elas
+ocupam. Existe uma função de contagem no motor; falta expor na ponte, na linha de comando e na
+ponte de agentes , e falta o teste. Você vai aprender o caminho completo das três portas com risco
+zero.
+
+Médio. Faça o filtro de categoria da tela de descoberta se lembrar da escolha entre sessões.
+Você vai mexer em configuração, que é onde mora a maior parte do "deveria ser simples" e não é:
+onde salvar, quando ler, o que fazer quando o arquivo estiver corrompido.
+
+Difícil. Faça o programa recusar aplicar quando dois mods disputam o mesmo arquivo e houver
+um terceiro mod não marcado ativo que também disputa. Isso exige ler a resolução inteira, não só o
+perfil, e entender por que a união de claims com ativos existe. Se você fizer isso sem quebrar a
+fixture de grupos de opções bloqueados, você entendeu o sistema.
+
+Sempre esta: índice, identidade, segurança, diário, recuperação, posse, baseline, aplicação,
+claims, importação, decodificação, catálogo, superfícies. Perigo primeiro. O caminho bonito depois.
+
+E uma regra pessoal que eu recomendo: antes de mexer num arquivo, responda em uma frase o que
+quebraria se ele não existisse. Se você não consegue responder, você ainda não pode editar. Isso
+não é burocracia , é a diferença entre mudar o programa e apostar com o programa.
+
+Se você esquecer todo o resto, guarde três frases.
+
+Desfazer depende de posse, não de versão. Verifique o que você escreveu, não o que o mundo
+deveria ser.
+
+Recuse em vez de adivinhar. Caminho suspeito, fingerprint ausente, conflito de arquivo: negar
+custa uma mensagem; adivinhar custa os dados de alguém.
+
+A superfície que produz não é a que avalia. Escreva, depois tente derrubar o que escreveu. Se
+não conseguir derrubar, aí sim você tem algo.
+
+Quatro edições: função, ponte, porta, teste que falha sem a mudança.
+Se pode perder trabalho do usuário, falha tem que deixar o disco como estava.
+Antes de editar, diga o que quebraria sem aquilo.
+
+Você começou este curso com uma pergunta que ninguém faz: como desinstalar um mod quando o jogo já
+reescreveu os arquivos por cima.
+
+Agora você tem a resposta não como frase decorada, mas como mecanismo: uma identidade derivada, um
+caminho que não escapa, um diário de três fases, uma captura que acontece uma vez, um lock que
+morre sozinho, e um hash que decide o que é seu.
+
+E você tem uma coisa que é mais valiosa que qualquer uma delas: o hábito de medir antes de
+afirmar. Foi medindo que este projeto descobriu que o instalador instalava e o programa não abria,
+que o log dizia sucesso com a tela vazia, e que o protocolo customizado só existe na navegação.
+
+Boa sorte com o próximo incremento. E se ele quebrar alguma coisa, você já sabe o que fazer
+primeiro: olhar o que o disco realmente tem, em vez do que você acha que ele deveria ter.

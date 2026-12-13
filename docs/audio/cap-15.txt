@@ -1,0 +1,67 @@
+Como o projeto prova que funciona.
+
+Cento e vinte e nove testes dentro dos módulos. Vinte e nove em arquivos de integração, separados
+por natureza: dezenove adversariais, seis adversariais profundos, quatro do servidor de agentes.
+
+Total: cento e cinquenta e oito. Mais um que depende de rede e fica desligado por padrão, porque
+teste que depende da internet é teste que falha no avião.
+
+Teste unitário verifica uma função com entrada montada. Rápido, preciso, e cego para o sistema
+inteiro.
+
+Teste adversarial é o tipo mais interessante: ele não verifica se a função faz o que devia ,
+verifica se ela se recusa a fazer o que não devia. Caminho que escapa da pasta. Nome reservado
+do Windows. Diário que aponta para fora do jogo. Bundle truncado. Esses dezenove testes são a
+tradução em código do capítulo três.
+
+Teste de fixture é o mais caro e o mais valioso. Uma fixture é um cenário de comportamento
+congelado: um estado de disco montado de propósito, a operação, e o resultado esperado. Seis
+delas, e cada uma é um desastre diferente.
+
+E elas existem por um motivo específico de projeto: o build antigo é o oráculo. A fixture foi
+gerada a partir do comportamento dele. O Rust passa quando se comporta igual, não quando o
+código parece traduzido. Comparar comportamento em vez de código é o que permite reescrever sem
+herdar bug e sem inventar semântica nova.
+
+Aqui está a ideia mais elegante do capítulo.
+
+Como você sabe que um teste protege algo? Uma resposta fraca: "ele passa". Passar prova pouco: um
+teste pode passar por acidente, ou testar nada.
+
+A resposta forte: quebre o código de propósito e veja se o teste percebe.
+
+É isso que a ferramenta de mutação faz. Ela altera o código , troca um sinal, remove uma checagem ,
+e roda a suíte. Se o teste continua passando, aquele pedaço de código não estava sendo protegido.
+
+O projeto roda isso em módulos críticos, e documenta os mutantes que são "equivalentes" , mudanças
+que não alteram comportamento, cada uma com o motivo escrito. Documentar equivalência é honesto;
+ignorar seria fingir cobertura.
+
+Existe um script que sobe uma Windows Sandbox , sistema recém-instalado, usuário novo, Defender
+padrão , instala o pacote, e confere que a linha de comando responde e que a janela abre.
+
+Foi esse script que descobriu o problema da biblioteca faltando. E ele é uma lição sobre
+honestidade: a verificação só vale se o ambiente for diferente do seu.
+
+O projeto usa palavras com sentido estrito, e vale copiar: inventariado é "eu vi que existe";
+inspecionado é "eu li"; hipótese é "eu acho, e isso que me faria mudar de ideia";
+implementado é "escrevi"; compilado é "o compilador aceitou"; testado é "as verificações
+passaram"; verificado é "eu vi funcionando de verdade, medindo".
+
+A frase "deve funcionar" não pertence a nenhuma dessas categorias. É a única que não pode aparecer
+num relatório.
+
+"Prova" sugere certeza matemática. Não é. Teste prova presença de comportamento em casos que
+alguém imaginou. O que não foi imaginado não está coberto. Cento e cinquenta e oito testes e o
+sandbox aumentam a confiança; não a transformam em garantia.
+
+A postura correta é de quem procura o furo: "o que aqui ainda pode estar errado, e como eu
+descubro antes do usuário?"
+
+Unitário, adversarial e fixture fazem três perguntas diferentes. Todos os três importam.
+Mutação testa os testes: quebrar de propósito e ver se alguém grita.
+Máquina limpa existe para eliminar a variável "minha máquina".
+Palavras com sentido estrito impedem relatório bonito e falso.
+
+Último capítulo. Você já sabe como o programa funciona e como ele se prova. Falta o mais prático:
+como você encosta a mão nele.

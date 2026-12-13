@@ -1,0 +1,83 @@
+`ui_api.rs`, `ui_bridge.rs` e os binários: três portas, uma casa.
+
+Existe um lugar onde as regras vivem. As três interfaces chamam esse lugar.
+
+Se cada interface tivesse a sua versão de "posso aplicar?", uma delas permitiria aplicar com o
+jogo aberto. Você não descobriria no teste; descobriria com um usuário.
+
+Então: uma função de verdade, três jeitos de chamar.
+
+As funções tipadas recebem dados de verdade , texto, número, caminho , e devolvem estrutura de
+dados. Não devolvem JSON. Não imprimem nada. Não abrem janela.
+
+A vantagem é teste: você testa o comportamento sem simular interface.
+
+E existe uma razão mais profunda: JSON é formato, não contrato. Se a sua regra de negócio mora
+em JSON, você não tem tipos; você tem dicionários e esperança. A tipagem mora aqui; o JSON é a
+borda.
+
+A ponte recebe uma mensagem, com três campos: um identificador, o nome do comando, e os argumentos.
+Devolve sempre a mesma forma: ou deu certo e vem o dado, ou deu errado e vem o motivo.
+
+O identificador existe por um motivo simples: a janela pode ter várias requisições em voo. Sem
+identificador, a resposta de uma poderia ser exibida na outra. Já viu programa em que você clica em
+duas coisas e a informação aparece em lugar errado? É isso.
+
+São trinta comandos nessa ponte, e a lista é a interface do programa. Se você quer saber o
+que o programa faz, essa lista é a resposta completa , mais do que o menu, porque inclui coisas que
+a janela chama nos bastidores.
+
+Um detalhe de arquitetura que vale como lição: essa ponte morava dentro do binário da janela e
+foi movida para a biblioteca. O motivo está escrito no comentário do arquivo, e é brutal de
+honesto: dentro do binário, só era possível testar clicando.
+
+Mover código testável para fora da casca é uma das refatorações com melhor retorno que existem. Não
+muda comportamento, não muda tela, e transforma "abra o app e clique" em "rode os testes".
+
+Linha de comando. Subcomandos com nomes iguais aos conceitos do motor: importar, preparar,
+planejar, aplicar, restaurar, detectar, listar, atualizar. E uma opção de saída em JSON em todos
+eles, o que permite outro programa falar com ela.
+
+Duas regras de ouro que a CLI implementa e que eu quero que você note. A primeira: o jogo precisa
+estar fechado para aplicar, e a checagem está na linha de comando também, não só na janela. A
+segunda: sem comando, imprime a ajuda e sai com código de erro. Programa bem-comportado não fica
+parado esperando entrada eternamente.
+
+A janela. Um binário pequeno: cria a janela, serve os arquivos da interface, recebe mensagens
+da página, chama a ponte, devolve. Toda decisão de comportamento está fora dele.
+
+O servidor MCP. Aqui está a decisão mais interessante das três. É um servidor para agentes de
+IA operarem o gerenciador. Fala JSON-RPC, uma mensagem por linha, e o canal padrão de saída
+carrega só protocolo , todo diagnóstico vai para o canal de erro. Motivo: um println perdido
+corrompe o fluxo e o agente recebe lixo.
+
+E, o mais importante: existem vinte e seis ferramentas. Doze são de leitura. Quatorze escrevem. E
+as de escrita vêm desligadas por padrão; só funcionam com uma flag explícita de permissão.
+
+Isso é privilégio mínimo aplicado a agente. Um agente que só quer consultar não precisa poder
+aplicar mods. Se ele alucinar, o dano é uma consulta estranha, não um jogo corrompido.
+
+Repare na simetria: o agente não tem um caminho novo para o disco. Ele chama a mesma ponte que
+a janela chama, com as mesmas trinta operações, sujeito às mesmas travas. Uma superfície nova
+sem um motor novo.
+
+Existe uma frase na documentação que eu quero que você leve: a superfície que produz não é a
+superfície que avalia.
+
+Quem escreve o código não dá o veredito sobre ele. No projeto, isso aparece como teste que roda
+sozinho, script de verificação em máquina limpa, e sendo eu mesma obrigada a medir antes de
+afirmar. Você pode adotar isso mesmo trabalhando sozinho: escreva a mudança, e depois tente
+refutá-la, com um teste, com um número, com uma execução. Cérebro que acabou de escrever é
+péssimo juiz do que escreveu.
+
+"Três portas" sugere que qualquer uma pode ser fechada sem afetar as outras. Não pode: todas passam
+pelo mesmo motor e pelo mesmo lock. Fechar a janela não fecha o motor; e se o motor mudar de
+comportamento, as três portas mudam juntas. É acoplamento deliberado , e é o que impede divergência.
+
+Uma regra, três portas. Divergência entre interfaces é bug garantido.
+JSON é borda; tipo é contrato.
+MCP com escrita desligada por padrão: privilégio mínimo para agente.
+Quem produz não avalia.
+
+Falta a história que eu considero a mais útil do projeto inteiro , porque é sobre um bug que passou
+por tudo: testes, CI, revisão. E foi encontrado olhando a tela.

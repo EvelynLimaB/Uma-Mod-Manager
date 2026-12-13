@@ -1,0 +1,76 @@
+`target.rs`: a identidade de uma instalação.
+
+O programa precisa responder: "este mod está instalado em qual jogo?"
+
+Parece bobo. Você tem uma pasta do jogo. Pronto.
+
+Só que não. O mesmo computador pode ter duas cópias do jogo: uma no SSD, uma num HD externo.
+Um amigo pode ter o jogo na Steam, outro na versão standalone. E , o caso que quebra tudo ,
+a letra da unidade muda. Hoje é D:, amanhã o HD externo aparece como E:.
+
+Se o programa identificar a instalação pelo caminho em texto, ele vai achar que é outra
+instalação. E aí ele faz a pior coisa possível: restaura o baseline errado por cima, ou pior,
+decide que não tem baseline nenhum e recusa desfazer.
+
+A identidade não é o caminho cru. É:
+
+> o hash SHA-256 do caminho canônico, cortado nos primeiros vinte caracteres.
+
+Três decisões escondidas nessa frase, e as três importam.
+
+Canônico quer dizer: resolvido. Sem .., sem link simbólico no meio, com a forma que o
+sistema operacional considera definitiva. Dois textos diferentes que apontam para a mesma pasta
+passam a ter o mesmo nome. Isso mata a variação de digitação e a variação de link.
+
+Hash quer dizer: transformado em número de tamanho fixo. Vinte caracteres em hexadecimal.
+Isso te dá duas coisas. A primeira, um nome curto e seguro para usar como pasta. A segunda ,
+e essa é a boa ,, uma identidade que você não consegue inventar por acidente. Se a pasta não
+existir, o hash não existe. Identidade não é chute.
+
+Cortado em vinte é escolha de tamanho. Vinte caracteres hexadecimais dão oitenta bits.
+Colisão acidental é ficção científica nessa escala. E o nome ainda cabe confortavelmente em
+nome de pasta do Windows.
+
+O que isso te dá: você pode mover o jogo de D: para E: e o programa reconhece. Você pode
+copiar o jogo e o programa reconhece que é uma instalação diferente , porque o caminho mudou,
+portanto o hash mudou. As duas coisas ao mesmo tempo, sem nenhuma tabela de exceções.
+
+String e &str. Essa é a primeira pedra no sapato de todo mundo, então vamos resolver por
+analogia útil.
+
+String é um caderno. Você é dono do caderno, pode escrever mais folhas, pode rasgar. Ele mora
+em algum lugar da memória e tem tamanho variável.
+
+&str é a página de um caderno que é de outra pessoa, que você está segurando embrulhada num
+plástico. Você pode ler, mas não pode escrever nem arrancar folha. É uma *visão emprestada* de
+um pedaço de texto.
+
+Na prática: toda função que só precisa ler recebe &str. Toda estrutura que precisa
+guardar o texto recebe String. Ler não pede posse; guardar pede.
+
+Onde a analogia quebra: &str não tem nada a ver com "texto menor". Uma &str pode apontar para
+uma página de dez megabytes. O que muda não é tamanho, é direito de escrita e quem
+garante que o caderno continua existindo. Esse segundo ponto é o lifetime, e ele é o preço
+que você paga para não ter coletor de lixo.
+
+Função pura. target.rs é cheio delas: funções que recebem dados e devolvem valor, sem tocar
+em disco, sem ler variável global, sem imprimir nada. Em Rust, isso não é estilo , é testabilidade.
+Uma função pura você testa sem preparar nada, sem rede, sem arquivo. Você chama com uma entrada e
+compara a saída. É por isso que este arquivo tem testes pequenos e rápidos: não tem o que
+preparar.
+
+Existe uma tentação de guardar "id 1, id 2, id 3" num banco. O problema: se o arquivo do banco se
+perder, os ids perdem o sentido. E se dois programas rodarem ao mesmo tempo, cada um inventa um id
+diferente para a mesma pasta.
+
+Derivar a identidade do próprio dado faz com que ela seja reproduzível. Qualquer processo, a
+qualquer momento, calcula o mesmo nome para a mesma pasta. Sem coordenação, sem registro central.
+Isso é deterministicidade, e é um tema que volta no programa inteiro: mesma entrada, mesmo
+resultado, sempre.
+
+Identidade é hash do caminho canônico, vinte caracteres. Não se inventa, se deriva.
+String guarda, &str lê. Guardar pede posse; ler não.
+Função pura não toca o mundo, então testa sem preparar.
+
+Identidade resolvida. Agora a pergunta que dá medo: o que impede um mod malicioso de escrever
+fora da pasta do jogo? A resposta é um arquivo pequeno e teimoso, e ele é o próximo.

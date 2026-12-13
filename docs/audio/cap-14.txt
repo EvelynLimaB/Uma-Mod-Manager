@@ -1,0 +1,94 @@
+A janela e o bug das capas vazias.
+
+Um binário pequeno que cria uma janela nativa e coloca dentro dela um motor de navegador , o
+WebView2, que é o mesmo motor do Edge.
+
+Por que navegador e não interface nativa? Porque a interface é HTML e CSS, que qualquer pessoa
+consegue editar. Trocar a cor de um botão não exige recompilar nada. E o custo , um motor de
+navegador embutido , já está pago no Windows.
+
+Os arquivos da interface são embutidos no binário. O programa é um arquivo só; não existe pasta
+que o usuário possa mover e quebrar. E existe uma flag para apontar para uma pasta em vez disso,
+para quem está desenvolvendo front-end e quer salvar e ver na hora.
+
+E os arquivos são servidos por um protocolo interno. Sem servidor HTTP. Sem porta. Sem token. A
+página não tem como falar com nada além do programa.
+
+Na tela de descoberta, tudo aparecia: título, autor, botão. Menos a capa. Vazia.
+
+O registro dizia que o pedido de capa tinha dado certo. O arquivo estava no cache. E a imagem não
+aparecia.
+
+Aqui é onde a maioria das pessoas faz a coisa errada: mexe em três lugares ao mesmo tempo e
+descobre que "funcionou" sem saber por quê. Não foi o caminho. O caminho foi medir.
+
+Vou contar o erro porque ele ensina mais que o acerto.
+
+Para descobrir se o pedido de imagem chegava ao programa, eu adicionei um registro de diagnóstico.
+O comando que fazia essa edição falhou , texto não encontrado no arquivo. Eu vi a mensagem,
+segui em frente, compilei, rodei, e o diagnóstico mostrou zero pedidos.
+
+Conclusão que eu tirei: "o pedido não chega". Conclusão correta: o diagnóstico não existia.
+Zero pedidos era zero instrumentação. Um instrumento que não foi instalado devolve zero com a
+mesma cara de um instrumento que mediu zero.
+
+Essa é uma armadilha clássica de depuração, e ela tem uma defesa simples: confirme que o
+instrumento funciona antes de acreditar na medida. Plante um caso que você sabe que deveria
+aparecer. Se não aparecer, o problema é o instrumento, não o programa.
+
+Desta vez medindo de verdade, a documentação do motor revelou o fato.
+
+No Windows, o protocolo customizado não é registrado como protocolo. Existe um desvio: o motor
+reescreve a URL de navegação de umml://localhost/index.html para
+http://umml.localhost/index.html, e registra a interceptação para o padrão http://umml.localhost.
+
+Só a navegação.
+
+Então a página abre. O CSS carrega. O JavaScript carrega. Tudo funciona, porque essas referências
+são relativas , o navegador resolve contra a origem da página, que é a origem reescrita, e o
+pedido bate no padrão registrado.
+
+Mas a capa estava escrita como URL absoluta, com o protocolo original. E esse protocolo, no
+Windows, não tem interceptação nenhuma. O pedido não era recusado com erro. Ele simplesmente
+não casava com nada, e nunca chegava ao programa.
+
+A correção foi uma palavra: usar caminho relativo. /thumbs/nome-do-arquivo.
+
+Depois: dezenove capas servidas, todas com sucesso, imagem na tela.
+
+Primeiro: camada que funciona esconde camada que não funciona. O fato de a página abrir me deu
+confiança falsa de que o protocolo estava inteiro.
+
+Segundo: funciona em um lugar, quebra em outro, sem aviso. O mesmo endereço funcionava na
+navegação e falhava na imagem. Documentação de plataforma não é decoração; é a diferença entre
+duas horas e dois dias.
+
+Terceiro: o critério de pronto não é o log dizendo que deu certo. O log dizia sucesso. A tela
+estava vazia. Quem manda é o resultado observável , e por isso a verificação foi um print da
+janela, não uma linha de registro.
+
+Um capítulo à parte, e rápido: a versão anterior instalava numa Windows recém-instalada e depois
+não abria. Erro de "biblioteca não encontrada".
+
+A causa não estava no código do programa: o binário dependia de uma biblioteca do compilador da
+Microsoft que não vem instalada em toda máquina Windows. Ele funcionava no computador onde foi
+compilado e morria no computador do usuário.
+
+A correção foi ligar o runtime do C de forma estática , o binário carrega dentro de si o que
+precisa. Custa alguns megabytes e remove uma dependência invisível.
+
+Lição: "funciona na minha máquina" é uma frase com conteúdo técnico, não desculpa. A variável é
+a máquina. Só se resolve removendo a variável , testando numa máquina que não é a sua.
+
+"Três portas, uma casa" e "protocolo interno" sugerem segurança por isolamento. A verdade é mais
+chata: a segurança vem de não ter servidor de rede e de não renderizar HTML de terceiro. O
+protocolo interno é conveniência e confinamento, não uma muralha. Quem quiser ler sua pasta ainda
+lê; o que ele não consegue é ser *chamado* pela página.
+
+Interface é HTML embutido no binário, servida por protocolo interno, sem porta.
+No Windows o protocolo só existe na navegação: sub-recurso pede caminho relativo.
+Instrumento que falhou em instalar devolve zero igual a uma medida real.
+Máquina limpa não é luxo: é onde dependência invisível aparece.
+
+Se o log mentiu e o print falou a verdade, como o projeto se protege disso em escala? Cento e
+cinquenta e oito respostas.

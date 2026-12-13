@@ -1,0 +1,70 @@
+`deploy.rs`: quem é o dono do arquivo.
+
+Todo gerenciador de mods precisa guardar o arquivo original antes de substituir. O nome técnico é
+baseline: a linha de base, o estado vanilla, o "antes".
+
+A pergunta que separa um gerenciador bom de um gerenciador perigoso é: quando você troca esse
+baseline?
+
+O reflexo é: "sempre que eu aplicar, atualizo o baseline com o que estava lá". Parece
+razoável , o baseline fica sempre fresco, sempre igual ao disco.
+
+Está errado, e o erro é grave. Pensa comigo. Você aplicou o mod do cabelo azul. Depois aplicou o
+mod do vestido. Na segunda aplicação, o arquivo em disco já era o do mod do cabelo azul.
+Se você atualizar o baseline com ele, você acabou de gravar bytes de mod como se fossem vanilla.
+
+Agora desinstala tudo. O que volta? Um vestido de pixels que nunca existiu no jogo original.
+
+Por isso a regra do projeto é seca: o baseline é capturado uma vez. Atualizar é uma operação
+explícita, nunca um efeito colateral de aplicar. Efeito colateral silencioso em gerenciador de
+mods é como remédio com contraindicação escondida no rodapé.
+
+O layout é simples de propósito, porque você vai precisar olhar para ele com o Explorer aberto
+algum dia:
+
+baseline/<caminho relativo> , os bytes vanilla daquele arquivo;
+ao lado, um registro de hash, para saber se o que está guardado é realmente o que foi guardado;
+e uma marca de "este arquivo não existia", porque não existir é um estado que precisa ser
+ restaurado também.
+
+Aquele terceiro item merece um segundo. Se o mod adicionou um arquivo novo, "restaurar" ele
+significa apagar. Se você só sabe restaurar conteúdo, você nunca consegue desfazer uma adição.
+É por isso que existe a marca de ausência , e é por isso que o capítulo do diário insistiu no
+mesmo ponto. Duas vezes, em dois lugares diferentes, o programa guarda o fato de que algo *não
+estava lá*. Isso não é redundância, é o mesmo erro evitado em duas camadas.
+
+Junto com os bytes, existe um documento que registra de qual instalação e de qual versão de
+metadados aquele baseline veio.
+
+E aqui está a decisão que eu quero que você roube para o seu próprio código: baseline sem
+fingerprint é recusado. Não é aceito com aviso. Não é aceito "assumindo". Recusado.
+
+Por que tanta rigidez? Porque a alternativa é o pior cenário possível: restaurar o vanilla de
+*outra* instalação por cima do seu jogo. Isso parece funcionar , o jogo até abre , e deixa um
+arquivo que é de uma versão diferente, corrompendo algo que você não vai descobrir até daqui a
+duas semanas, quando o jogo travar num loading específico e você culpar o driver de vídeo.
+
+Fail closed. Essa é a expressão. Quando falta informação para decidir com segurança, o sistema
+nega, em vez de adivinhar. Em gerenciador de mods, negar é sempre mais barato que adivinhar.
+
+No caminho de escrita, a ordem é: primeiro a fotografia do arquivo atual, depois a cópia do mod.
+
+Essa ordem parece óbvia escrita assim, e é fácil inverter sem perceber quando você está codando.
+Se você copia primeiro, o "atual" que você ia fotografar já virou o mod. Você perdeu o original
+para sempre, sem nenhum erro aparecer na tela. O programa diria "aplicado com sucesso", e estaria
+tecnicamente correto e moralmente errado.
+
+Ordem em código de sistema não é estilo. Ordem é correção.
+
+Falei em "fotografia". Uma fotografia é fiel. Um baseline não é fiel ao jogo original do
+fabricante: ele é fiel ao estado do seu disco no momento da captura. Se você já tinha um mod
+aplicado antes de usar este programa, o seu "vanilla" tem esse mod dentro. O programa não tem como
+saber. Ele só promete te devolver o estado em que ele te encontrou.
+
+Baseline se captura uma vez; atualizar é explícito e nunca efeito colateral.
+"Arquivo não existia" também é um estado para restaurar.
+Fail closed: sem fingerprint, recusa. Negar é mais barato que adivinhar.
+
+Agora uma ideia que vai parecer exagero e não é: baseline.rs usa o sistema de tipos para
+impedir que alguém chame a restauração sem ter verificado antes. Não é comentário, não é regra de
+revisão. É o compilador.

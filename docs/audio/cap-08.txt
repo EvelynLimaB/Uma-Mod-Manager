@@ -1,0 +1,96 @@
+`apply.rs`: um escritor por vez.
+
+Aplicar um perfil é responder: quais arquivos de mod devem estar no jogo, agora? E depois fazer o
+disco concordar.
+
+Repare que a frase tem duas partes. A primeira é decidir. A segunda é executar. Quase todo
+bug de gerenciador nasce de misturar as duas: decisão tomada no meio da execução, quando o disco
+já mudou e você está lendo um estado que não é mais verdade.
+
+O programa separa. Existe a resolução (o capítulo dos claims) e existe a transação (este).
+
+Vou listar o que acontece, na ordem em que acontece, porque essa ordem é a própria tese deste
+capítulo. Sem números de linha , o nome da função basta para você achar.
+
+Um. Olha se a resolução está bloqueada. Está bloqueada? Para aqui, antes de tocar em qualquer
+coisa.
+
+Dois. Lê o escopo real: esta instalação, este estado de metadados.
+
+Três. Toma o lock. Um escritor por vez, o lock do capítulo 3. E note: ele é tomado antes de
+verificar o resto. O programa prefere segurar o lock durante um trabalho que vai ser recusado do
+que descobrir no meio que havia outra pessoa escrevendo.
+
+Quatro. Confere se o fingerprint declarado no claim bate com o que o jogo realmente tem.
+
+Cinco. Recupera transação interrompida. Antes de qualquer trabalho novo. Se sobrou bagunça da
+execução anterior, ela é desfeita agora. Isso é o capítulo 5 entrando em cena no ponto exato.
+
+Seis. Confere o escopo do baseline, contra a marca de instalação.
+
+Sete. Lê o active.json e monta o conjunto de arquivos afetados: os claims do perfil, mais tudo
+que já está ativo. Por quê a união? Porque aplicar não é só adicionar. Arquivo que estava ativo e
+saiu do perfil precisa voltar ao vanilla. Esquecer essa união é o bug clássico: o usuário
+desmarca um mod, aplica, e o mod continua lá.
+
+Oito. Cria o diretório da transação, com nome único.
+
+Nove. Escreve o diário na fase Snapshotting.
+
+Dez. Faz a fotografia: para cada arquivo afetado, copia atomicamente e calcula o hash. Alimenta o
+manifesto.
+
+Onze. Muda o diário para Applying. A partir daqui, o programa está dizendo para o futuro: "se
+eu morrer, houve mutação".
+
+Doze. Para cada arquivo: calcula o hash do que eu vou escrever; se já está igual, não escreve
+nada , e se não há baseline para adotar, recusa em vez de assumir; senão, captura o original,
+copia, e verifica depois de copiar.
+
+Treze. Escreve o active.json atomicamente. Esse é o registro de posse , a fonte da verdade de
+"quem escreveu o quê".
+
+Catorze. Muda o diário para Committed.
+
+Quinze. Apaga o diretório da transação.
+
+Olha a ordem dentro do passo doze outra vez: capturar, copiar, verificar.
+
+Três operações. Cada uma pode falhar de um jeito diferente, e cada falha tem consequência
+diferente. Capturar antes garante que o original exista mesmo se a cópia falhar no meio. Verificar
+depois garante que a cópia não foi parcial.
+
+E o caso "já está igual" é onde mora uma sutileza que custou caro em algum momento: se o arquivo
+que está em disco já é exatamente o que você quer escrever, o programa não escreve. Isso evita
+desgaste inútil e evita mexer no arquivo à toa. Mas se não existe baseline para esse arquivo,
+ele não pode simplesmente "adotar" o que está lá como sendo o original , porque o que está lá pode
+ser o mod de outra pessoa. A decisão é recusar.
+
+O guarda do lock é um valor local. Ele vive até o fim da função. No fim da função , deu certo ou
+deu erro , ele sai do escopo, o Drop roda, o lock é liberado.
+
+Não existe linha de código dizendo "liberar lock". Isso é design, não economia de digitação.
+Código de limpeza escrito à mão é código que alguém esquece no caminho de erro. E caminho de erro
+é exatamente onde esquecer é fatal: o programa ficaria travado para sempre, e o usuário
+reinstalaria o app achando que resolveu.
+
+Existe a versão que aplica claims, e existe a versão que aplica vazio: um perfil sem mods.
+
+Por que ter uma função só para isso? Porque "voltar ao vanilla" é uma operação que precisa passar
+pelo mesmo protocolo: recuperar, checar escopo, diário, commit, limpeza. Se você escrever um
+caminho separado e mais simples para o vazio, você criou um caminho sem as garantias , e a
+operação mais usada para sair de encrenca é justamente ela.
+
+Isso é um princípio: o caminho de emergência não pode ser o caminho menos testado.
+
+Falei em "fila de quinze passos", o que sugere esteira com alguém no comando. Não tem. Quem
+garante que a ordem é essa é o código, e o código pode ser mudado por qualquer pessoa amanhã.
+A ordem sobrevive por dois motivos: tem teste que quebra se mudar, e tem comentário que explica
+por quê. Se você for incrementar, essa é a linha que não se move sem entender.
+
+Decidir e executar são fases separadas.
+Recuperação vem antes do trabalho novo; lock vem antes de tudo.
+Capturar, copiar, verificar , nessa ordem. E o caminho "vazio" passa pelo mesmo protocolo.
+
+Faltou uma pergunta no meio do caminho: quem decidiu quais arquivos aplicar? A resposta é o
+arquivo de claims, e ele tem um guarda de trânsito que eu quero te apresentar: o bloqueio.

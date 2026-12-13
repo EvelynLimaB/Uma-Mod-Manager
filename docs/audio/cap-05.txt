@@ -1,0 +1,67 @@
+`recovery.rs`: ressuscitar sem confiar em ninguém.
+
+Você abriu o programa de novo depois do travamento. Existe um diário dizendo Applying. O que
+você faz?
+
+A resposta ingênua: "restauro a fotografia". A resposta correta é mais chata e mais segura:
+"restauro, mas confiro cada passo, e se a realidade não bate com o diário, eu paro e conto".
+
+Primeira conferência: o diário é coerente? O manifesto aponta para arquivos que existem? A
+transação é da mesma instalação?
+
+Segunda conferência: o que eu estou prestes a escrever é o que o diário dizia? Depois de
+escrever, o arquivo ficou com o hash esperado?
+
+Parece redundante. Não é, porque entre as duas conferências aconteceu a coisa mais comum do
+mundo: o tempo passou. O arquivo mudou. O antivírus mexeu. O usuário editou à mão. O jogo
+atualizou sozinho na Steam enquanto o programa estava fechado.
+
+Se você restaura sem conferir o estado atual, você sobrescreve a mudança de outra pessoa. Isso
+é o pior tipo de bug: o que apaga trabalho alheio. E o pior de todos é aquele que apaga trabalho
+alheio com a interface dizendo "restaurado com sucesso".
+
+Aqui a regra do capítulo 0 volta, agora com dentes.
+
+O programa guarda em active.json a lista do que ele escreveu, com hash. Na hora de recuperar, ele
+compara o hash do arquivo em disco com o hash registrado.
+
+Bate: o arquivo é o que nós escrevemos. Podemos restaurar por cima, sem culpa.
+Não bate: alguém mudou. Não é nosso. Não toca. Reporta.
+
+Isso resolve dois mundos ao mesmo tempo. Se o jogo reescreveu os metadados ao abrir, o arquivo
+não bate, e o programa não estraga , só avisa. Se um mod foi atualizado por fora, mesmo resultado.
+
+E tem uma consequência elegante: o programa não precisa saber a versão do jogo para desfazer. Ele
+precisa saber se ele mesmo escreveu aquilo. Uma condição que ele pode verificar localmente,
+sem perguntar para ninguém, sem tabela de compatibilidade, sem atualização de banco de dados.
+
+A tentação é usar a versão como critério. "Só restauro se o jogo for a versão 2.3."
+
+Por que isso falha? Porque o jogo muda de versão depois de você aplicar o mod, e o seu
+trabalho de restauração é justamente para o momento em que as coisas já mudaram. Você construiu
+uma porta que só abre quando ninguém precisa passar. É o tipo de decisão que parece conservadora
+e é, na prática, abandono.
+
+Existe uma fixture , um cenário montado de propósito , chamada "recuperação interrompida". O teste
+cria um diário em Applying, coloca o disco num estado intermediário, roda a recuperação e
+verifica que o resultado é o estado original.
+
+Isso é diferente de testar função. Você está testando um desastre. E a única forma honesta de
+testar desastre é reproduzir o desastre.
+
+Junto com ela existem outras cinco fixtures, e cada uma é um desastre diferente: baseline velho,
+arquivo mudado por fora, alvo órfão, incompatibilidade declarada, grupo de opções bloqueado. Se
+você for incrementar o programa, essas seis são a sua rede: qualquer mudança que quebre uma delas
+está mexendo em terreno que já custou caro.
+
+"Ressuscitar" sugere que o programa traz o passado de volta. Não traz. Ele reconstrói um estado
+a partir de anotações e de verificação. Se as anotações estiverem erradas e o disco concordar com
+elas, ele vai restaurar errado com toda a confiança do mundo. O que protege não é a boa intenção:
+é o hash. É por isso que o hash é verificado duas vezes em pontos diferentes do caminho.
+
+Diário em Applying autoriza recuperação, mas cada passo é conferido contra o disco.
+Só desfazemos o que tem hash nosso. Mudou, não toca.
+Desastre se testa reproduzindo desastre, não simulando função.
+
+Chegamos ao ponto em que o programa finalmente toca o jogo. E aqui existe uma pergunta que quase
+ninguém faz e que decide se o usuário perde os mods ou não: quem é o dono de um arquivo?

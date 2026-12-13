@@ -1,0 +1,78 @@
+`scope.rs` e `journal.rs`: diário de bordo.
+
+Todo programa sério que mexe em arquivos enfrenta a mesma cena: o processo morre no arquivo
+número setecentos de mil. Não morre por preguiça , morre porque acabou a bateria, porque o
+usuário matou no gerenciador de tarefas, porque o HD USB foi arrancado.
+
+O que existe no disco naquele instante? Setecentos arquivos do mod novo, trezentos do antigo, e
+uma pasta que não é nenhuma das duas coisas. Isso é o estado em que ninguém consegue raciocinar.
+
+A solução é antiga como a computação: escreva o que você vai fazer antes de fazer.
+
+Antes de tudo, o programa precisa de um conceito: a combinação de
+
+> qual jogo (o target do capítulo 2) mais a impressão digital dos metadados daquele jogo.
+
+Por que os metadados entram na conta? Porque o jogo tem versão. Você pode ter o mesmo caminho com
+duas versões diferentes do jogo ao longo do tempo , atualizou, mudou. O mod preparado para uma
+versão pode não servir na outra.
+
+Então "escopo" é: esta instalação, neste estado. É o que permite ao programa dizer "o mod que
+você preparou era para outro estado do jogo" em vez de aplicar e deixar o jogo quebrado.
+
+E tem uma sutileza de projeto aqui: o escopo é uma estrutura de dados, não um conjunto de
+variáveis globais espalhadas. Isso significa que ele pode ser passado, comparado, guardado,
+testado. Se fosse global, cada teste teria que resetar o mundo.
+
+O diário tem três fases e não existe quarta:
+
+Snapshotting , "estou fotografando o que existe hoje".
+Applying , "estou escrevendo".
+Committed , "terminei de escrever, e o resultado é este".
+
+Grave essas três palavras em ordem. Elas são o esqueleto do programa.
+
+O motivo de existir uma fase de fotografia separada da fase de escrita é a diferença entre "não
+sei o que havia antes" e "sei o que havia antes". Se o diário já diz Applying, o programa sabe
+que pode ter acontecido estrago e sabe o que comparar. Se dissesse só "comecei", não haveria
+como distinguir "não comecei" de "comecei e estraguei".
+
+O que o diário guarda: um número de versão do formato, o identificador da transação, o target,
+a fase, e um manifesto , uma tabela que mapeia cada caminho relativo para duas coisas: se o
+arquivo existia antes, e o hash que ele tinha. Isso é a fotografia.
+
+Repare que o manifesto guarda existed. Isso é um bit de ouro: existir e estar vazio são coisas
+diferentes. Apagar um arquivo que o jogo criou sozinho é tão errado quanto deixar um que o mod
+pôs. Sem esse bit, "restaurar" vira "apagar o que não estava escrito", e o jogo perde arquivo
+legítimo.
+
+Em Rust, enum não é "lista de constantes". Cada variante pode carregar dados, e cada
+variante pode carregar dados diferentes.
+
+Comparação: um enum é um formulário com caixas de tamanhos diferentes. A caixa "fase" tem um
+campo. A caixa "erro de caminho inválido" tem um campo com o caminho. A caixa "erro de jogo
+aberto" não tem campo nenhum. O formulário é um só; o conteúdo depende de qual caixa foi marcada.
+
+Onde a analogia quebra: em linguagem com classe, você faria uma hierarquia , classe base Erro e
+subclasses. Aqui não tem herança nem ponteiro para base. O match substitui a hierarquia. E isso
+é melhor do que parece, porque match é exaustivo: o compilador te obriga a tratar cada
+variante. Você não pode esquecer um caso. Em hierarquia de classe, esquecer um caso é o normal.
+
+E quando alguém adiciona uma variante nova no futuro? O código antigo para de compilar até
+alguém decidir o que fazer com ela. Isso é o compilador trabalhando de graça como revisor de
+código. É o motivo de o projeto conseguir ter três interfaces sem que uma fique para trás.
+
+O diário também ensina uma escolha pequena e importante: o nome da transação é único , derivado,
+não aleatório. E o caminho do diário é estável.
+
+Por quê? Porque teste automático precisa de previsibilidade. Se o nome da pasta mudasse a cada
+execução por sorteio, o teste que verifica "o diário foi escrito" teria que adivinhar o nome. Um
+gerador aleatório é uma dependência invisível: ele faz o mesmo código dar resultados diferentes
+sem que ninguém tenha mudado nada. Programa que mexe em disco não pode se dar esse luxo.
+
+Três fases: fotografar, escrever, confirmar. Não existe quarta.
+O manifesto guarda hash e se o arquivo existia. Os dois importam.
+enum com dados mais match exaustivo: o compilador vira revisor de completude.
+
+Se o programa morre na fase Applying, alguém precisa voltar e arrumar. Esse alguém é
+recovery.rs , e ele faz a coisa mais desconfiada do projeto: verifica tudo duas vezes.

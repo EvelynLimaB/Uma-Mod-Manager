@@ -1,0 +1,56 @@
+`claims.rs`: um perfil vira exigências.
+
+Um perfil é uma lista de mods que a pessoa quer. Um claim é uma exigência sobre um arquivo.
+
+A diferença é a mesma entre pedido e contrato. "Quero o mod do vestido" é pedido. "O arquivo
+character/chara0001/body deve ter este hash, e este conteúdo está no pacote tal" é exigência.
+
+O programa precisa da segunda forma porque a primeira não é verificável. Um perfil te diz a
+intenção; um conjunto de claims te diz o que fazer, arquivo por arquivo.
+
+Aqui está a regra que mais previne dor de cabeça: dois mods disputando o mesmo arquivo é um
+bloqueio.
+
+Não é "o último ganha". Não é "aplica os dois e o jogo decide". É bloqueio: o programa recusa
+aplicar e explica quem está brigando por quê.
+
+Por que tão duro? Porque o resultado de "o último ganha" é um jogo que abre com metade da textura
+do mod A e metade do mod B, e um usuário que não tem a menor ideia de qual dos dois está com
+problema. A mensagem fácil ("aplicado") esconde um estado impossível de diagnosticar.
+
+Recusar parece pior no momento e é melhor no dia seguinte. Isso é uma constante em software de
+sistema: a dor pequena e imediata compra a ausência da dor grande e difusa.
+
+O claim carrega um fingerprint declarado: qual estado de jogo ele espera.
+
+Na hora de aplicar, o programa compara o declarado com o medido , o que a instalação
+realmente é.
+
+Se não bate, o programa avisa com erro nomeado: este mod foi preparado para outro estado do jogo.
+
+Por que declarar em vez de descobrir? Porque "descobrir" exige adivinhar, e adivinhar em binário
+não tem como dar certo. O pacote sabe para o que foi feito; o programa pergunta em vez de supor.
+
+Um detalhe de estratégia que vale ouro para quem vai portar sistema: o Rust lê a biblioteca
+escrita pelo build antigo. Ele não exige migração.
+
+Isso é decisão de engenharia de produto, não preguiça. Permite testar o motor novo no jogo real
+antes de portar importação e preparo. Se você esperasse tudo ficar pronto para testar qualquer
+coisa, você descobriria os erros fundamentais tarde demais , com centenas de linhas em cima de uma
+premissa errada.
+
+Portar por dentro, mantendo o contrato de dados antigo, é como trocar o motor do carro com o carro
+ainda rodando. Mais desconfortável de escrever, muito mais seguro de descobrir erro.
+
+"Guarda de trânsito" sugere alguém decidindo caso a caso. Não tem ninguém. O bloqueio é uma
+condição calculada: dois claims apontando para o mesmo caminho relativo, no mesmo perfil. Se você
+quiser incrementar e relaxar essa regra, o lugar existe e é nomeado , e aí você assume o
+diagnóstico ruim que vem junto.
+
+Perfil é intenção; claim é exigência verificável sobre arquivo.
+Dois mods no mesmo arquivo bloqueiam. Recusar agora evita estado indiagnosticável depois.
+Declarado se compara com medido; não se adivinha.
+O motor novo lê a biblioteca do antigo de propósito: testar cedo vale mais que pureza.
+
+Agora, o arquivo que recebe coisas do mundo externo , pasta, zip, sete-zip , e precisa sobreviver
+a um pacote hostil sem quebrar a máquina de ninguém.

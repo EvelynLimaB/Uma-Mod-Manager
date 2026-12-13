@@ -1,0 +1,67 @@
+`import.rs`: confiar desconfiando.
+
+Importar é pegar uma pasta ou um arquivo compactado e colocá-lo na biblioteca do programa.
+
+Aqui entra conteúdo de terceiro. Um uploader desconhecido fez aquele arquivo. Ele pode ter
+sido feito com boa intenção e ainda assim ter vinte mil arquivos, porque o cara compactou a pasta
+inteira do projeto por engano.
+
+Então a primeira decisão é: caps. Limites.
+
+O programa define teto de entradas e teto de bytes , e os valores são da ordem de vinte mil
+arquivos e oito gigabytes. Não é para implicar com mod pequeno; é para o programa não tentar
+extrair um arquivo que, descompactado, seria maior que o disco.
+
+Esse é o ataque mais chato de explicar e o mais fácil de sofrer: a bomba de descompactação. Um
+arquivo de dez megabytes que vira cem gigabytes quando extraído. O programa morre, o disco enche,
+e ninguém entende o que aconteceu, porque o arquivo "era pequeno".
+
+Os limites não são constantes lidas de dentro da função. Eles são injetados: existe uma
+estrutura de caps que a função recebe.
+
+Por quê? Porque teste. Se o limite é uma constante de vinte mil, para testar o comportamento no
+limite você precisa criar vinte mil arquivos. O teste fica lento, e teste lento é teste que ninguém
+roda.
+
+Com injeção, o teste passa Caps { entradas: 3 }, cria quatro arquivos, e verifica a recusa em
+milissegundos. O comportamento testado é o mesmo; o custo é zero.
+
+Em linguagem com injeção de dependência por framework, isso é cerimônia. Aqui é só um parâmetro.
+E o nome do padrão vale saber: injeção de parâmetro. Você não precisa de contêiner de injeção
+para escrever código testável , precisa de funções que aceitam o que variam.
+
+O import precisa sanitizar o nome do mod para virar pasta. Sanitizar significa: tirar o que o
+Windows não aceita, normalizar, e recusar o que não dá para transformar em nome seguro.
+
+E aqui volta o capítulo 3: recusar, não corrigir criativamente. Um programa que "conserta" o nome
+de um pacote hostil está fazendo trabalho de atacante de graça.
+
+A biblioteca guarda versões em pastas separadas. Reimportar o mesmo mod na mesma versão é
+recusado, não substituído.
+
+Pensa no que substituir significaria. Você aplicou o mod. O jogo tem os bytes daquele mod. Aí você
+reimporta "a mesma versão" , e ela é diferente, porque o uploader trocou o arquivo sem mudar a
+versão. Agora o baseline, o active.json e o disco têm três opiniões diferentes sobre o que é o
+arquivo.
+
+Recusar mantém a história intacta. Se a pessoa quer a versão nova, ela importa como versão nova.
+
+Uma biblioteca de mods não é pasta de downloads. É registro. Registro que se reescreve não
+serve para restaurar nada.
+
+"Confiar desconfiando" soa como paranoia generalizada. Não é. O programa confia no formato e
+desconfia do tamanho e do nome. Ele não tenta detectar malware , isso não é trabalho dele e ele
+faria mal. Ele só garante que o que ele mesmo faz (ler, copiar, descompactar) não vai derrubar a
+máquina nem sair da pasta.
+
+Saber o que não é sua responsabilidade é parte de projetar bem. Um gerenciador que promete
+antivírus embutido está prometendo o que não consegue cumprir.
+
+Caps contra bomba de descompactação: limite de entradas e de bytes.
+Limites injetados, não constantes: teste rápido testa o mesmo comportamento.
+Reimportar é recusado, porque biblioteca é registro, não pasta de download.
+Não é papel do programa detectar malware; é papel dele não estourar a máquina.
+
+Metade do caminho. Agora vem a parte que parece mágica e não é: decodificar o arquivo do mod para
+o formato que o jogo realmente lê. É onde o programa deixa de ser gerenciador de arquivos e vira
+tradutor.

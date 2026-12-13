@@ -1,0 +1,89 @@
+`safety.rs`: o arquivo que impede desastre.
+
+Um pacote de mod é conteúdo de terceiro. Ele tem nomes de arquivo escolhidos por outra pessoa.
+O que acontece se essa pessoa escolher um nome chamado ..\..\..\Windows\System32\algo.dll?
+
+Se a resposta for "o programa copia e o Windows deixa", você acabou de escrever um instalador de
+malware. Não por maldade , por descuido.
+
+safety.rs existe para essa resposta nunca ser "deixa".
+
+Primeira: o caminho relativo não pode sair da raiz. O programa pega o caminho que veio do
+pacote, junta com a pasta do jogo, resolve, e confere se o resultado começa com a pasta do
+jogo. Se não começar, recusa. Não corrige, não "tenta de novo com outro nome". Recusa.
+
+Recusar em vez de corrigir é decisão. Corrigir parece gentil e é veneno: você transforma um
+ataque em "funcionou parcialmente", e o usuário nunca fica sabendo que o pacote tentou sair.
+
+Segunda: nomes que o Windows não aceita são recusados. Você sabia que CON, PRN, AUX,
+NUL, COM1, LPT1 são nomes reservados no Windows desde 1981? Você não pode criar um arquivo
+com esses nomes, nem com extensão. Também não pode terminar um nome com ponto ou espaço , o
+Windows aceita a chamada, e depois o arquivo some.
+
+Um pacote feito no Linux pode ter esses nomes, porque Linux nunca reclamou deles. Sem essa
+defesa, o programa copia metade do mod, encontra um CON, falha, e deixa o jogo com metade de um
+mod aplicado.
+
+Terceira: um lock de escrita. Só um processo escreve por vez. O nome técnico é advisory
+lock: um arquivo especial que o programa tenta criar de forma exclusiva. Se já existe, alguém
+está trabalhando , o segundo espera ou desiste com "ocupado".
+
+Repare na palavra *advisory*. O sistema operacional não impede ninguém de escrever. A trava é
+um acordo entre processos educados. Serve para o caso real: você clica em Aplicar na janela e,
+sem querer, roda o comando de aplicar no terminal. Dois escritores, um estrago.
+
+E tem um detalhe de robustez que vale ouro: se o programa morrer travado, o lock fica órfão. Por
+isso existe prazo de validade , passados dez minutos, o próximo processo assume que o dono morreu
+e toma o lock. Sem isso, um travamento deixaria o programa inutilizável até o reboot.
+
+Aqui está o coração de Rust, e ele é mais simples do que a fama.
+
+Em Rust não existe exceção escondida. Uma função que pode falhar diz que pode falhar, no tipo
+de retorno. Result<Coisa, Erro> significa: ou vem Coisa, ou vem Erro. Nunca os dois.
+Nunca nenhum dos dois.
+
+Pense num formulário de banco. Ou o dinheiro sai e vem o comprovante, ou não sai e vem o motivo
+da recusa. Não existe "deu certo, mas não sei". E o mais importante: o comprovante e a recusa são
+objetos diferentes. Você não pode usar um como se fosse o outro sem escrever unwrap, que é a
+palavra mais honesta da linguagem , significa "eu aposto que não falha, e se falhar eu quebro".
+
+E o operador ? é a abreviação do tédio. Cada linha que termina em ? significa: "se deu erro,
+devolve esse erro para quem me chamou; se deu certo, segue com o valor". Sem ele, você escreveria
+um match de cinco linhas em cada operação. Programas reais têm centenas dessas. O ? é o que
+torna isso legível.
+
+O que ? não faz: ele não esconde o erro. Ele propaga. Quem chama decide o que fazer. O
+programa só engole erro se alguém escrever isso explicitamente, e aí a culpa é de quem escreveu.
+
+Dois tipos para caminho, e a diferença é a mesma de &str para String.
+
+Path é a visão emprestada. PathBuf é o dono, o que você pode crescer. Eles existem porque
+caminho não é texto. No Windows o separador é \, e caminhos podem ter prefixos de unidade e
+caminhos longos. Tratar caminho como string e sair concatenando com barra é o jeito artesanal de
+criar bug , e o jeito mais comum de vazar pasta.
+
+PathBuf::push sabe juntar. canonicalize sabe resolver. E como o tipo é diferente de texto, o
+compilador te impede de passar caminho onde se espera texto e vice-versa. Isso parece burocracia
+até o dia em que impede você de chamar a função errada.
+
+Rust não tem coletor de lixo, mas tem um conceito ainda melhor: quando um valor sai do escopo,
+o código de limpeza dele roda. Automaticamente. Sem try/finally, sem esquecer.
+
+O lock usa isso. Não existe função "liberar lock" para alguém esquecer de chamar. Existe uma
+implementação de Drop no guarda do lock. Quando o guarda morre , no fim da função, num retorno
+de erro, num ? que propagou , o Drop roda e o lock é liberado. A liberação é garantida pela
+forma do código, não pela disciplina de quem escreve.
+
+Guarda essa ideia, porque ela é o motivo de o programa conseguir prometer "não deixa lixo no
+meio": as garantias estão na estrutura, não na memória de quem programou.
+
+Falei que Result é como formulário de banco. A analogia quebra num ponto importante: banco tem
+atendente humano que pode decidir. Aqui não tem ninguém. Result é só um tipo. A "decisão" é
+escrita, em código, com match ou ?. Não existe intuição salvando o programa.
+
+Caminho relativo que sai da raiz é recusado, não corrigido.
+Nomes reservados do Windows são recusados antes de virar bagunça.
+? propaga erro; Drop limpa sozinho. Garantia por estrutura, não por disciplina.
+
+Temos identidade e temos defesa. Mas ainda falta o mais difícil de todos: como saber onde
+paramos depois que a energia cai no meio da cópia.

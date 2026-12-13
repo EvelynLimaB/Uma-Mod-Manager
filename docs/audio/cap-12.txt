@@ -1,0 +1,80 @@
+`provider.rs` e `install_detect.rs`: olhar para fora.
+
+A tela de descoberta mostra mods com capa, título, autor, downloads. O reflexo é: "então a janela
+abre o site dentro dela".
+
+Não abre. E essa decisão define a arquitetura.
+
+O programa consulta a API do provedor , a interface de dados, feita para programas , e desenha
+o resultado com o próprio HTML e CSS. A janela nunca renderiza HTML de terceiro.
+
+Por que a diferença importa tanto? Porque HTML de terceiro dentro da sua janela é código de
+terceiro rodando com os privilégios da sua janela. E a sua janela fala com o motor. Que escreve na
+pasta do jogo.
+
+Ou seja: um script malicioso numa página de catálogo poderia, em tese, chamar comandos do
+gerenciador. Você construiu um navegador com acesso ao disco e colocou a internet dentro dele.
+
+Com a API, o pior caso é dado ruim: um título estranho, uma capa gigante. Dado não executa.
+
+Essa é a razão pela qual existe o protocolo interno da janela, sem porta e sem servidor HTTP. Cada
+porta aberta no computador é uma porta que alguém pode bater.
+
+Detalhe que parece irrelevante e não é: navegar o catálogo e pesquisar usam endpoints
+diferentes da API. O programa monta as duas URLs em funções separadas, nomeadas.
+
+Por quê se importar? Porque a primeira vez que você tenta "só adicionar um filtro na busca" e o
+filtro funciona na navegação e não na pesquisa, você perde uma tarde. E porque produção de URL é
+lógica testável: dá para verificar que a URL contém os parâmetros certos sem tocar na rede.
+
+Isso é um hábito que vale roubar: monte URL em função pura, chame a rede em outra função. O
+teste roda offline, rápido, sempre. A rede fica no lugar onde ela é inevitável.
+
+As capas vêm de imagens hospedadas em um domínio específico. E o programa recusa buscar
+qualquer URL que não comece com aquele domínio. Além disso, teto de tamanho por imagem.
+
+Isso é uma allowlist de host. Duas linhas de código, e elas impedem que um campo manipulado no
+catálogo faça o programa baixar de um servidor arbitrário , ou baixar dez gigabytes alegando ser
+uma capa.
+
+E tem um efeito colateral bom: a imagem é baixada pelo motor, guardada no cache local, e
+servida para a página pelo protocolo interno. A página nunca pede imagem remota. Se a internet
+cair, as capas já vistas continuam lá.
+
+O catálogo pode conter conteúdo adulto. A decisão de produto: um interruptor, desligado na
+primeira execução, e a escolha é salva.
+
+E a implementação ensina algo sobre confiar em fonte de dados: o programa não inspeciona imagem
+para decidir se algo é adulto. Ele usa a marcação que o uploader fez na submissão.
+
+Isso é um proxy, e proxy tem limite explícito: uploader que não marca, passa. O programa não tem
+visão computacional e não vai ter. A documentação diz isso com essas palavras, porque prometer
+filtro perfeito e entregar proxy é a receita para o usuário perder a confiança no dia em que o
+filtro falhar.
+
+Além disso: entrada oculta não é renderizada, então nem o pedido de capa é feito. Filtro que
+só esconde visualmente ainda baixa a imagem , e ainda gasta dados de quem não queria aquilo.
+
+O build antigo pedia para o usuário navegar até a pasta do jogo. O novo procura.
+
+Procura onde? Onde um jogador de verdade teria: as bibliotecas do Steam declaradas nos arquivos de
+configuração, e os caminhos usuais de instalação. Se não achar, aí sim pergunta.
+
+Isso é decisão de experiência, e é das mais baratas de implementar com efeito grande. Pedir caminho
+na primeira execução é o momento em que o usuário desiste. Ele não sabe o que é "Persistent".
+
+E repare na disciplina: o módulo só lê e reporta o que existe. Quem chama decide se registra. Um
+módulo que descobre e grava ao mesmo tempo é um módulo que você não consegue testar sem sujar o
+disco.
+
+"Olhar para fora" sugere que o programa é passivo. Não é: ele baixa, guarda, filtra e cacheia. A
+ideia certa é outra , ele não confia no que vem de fora para decidir estrutura. O que vem de
+fora é dado; a forma é sempre dele.
+
+API em vez de site: dado não executa; HTML de terceiro é código rodando com seus privilégios.
+Allowlist de host e teto de tamanho: duas linhas que fecham um buraco grande.
+NSFW é proxy da marcação do uploader, e o programa diz isso em vez de fingir perfeição.
+Detectar em vez de perguntar: o primeiro minuto decide se o usuário continua.
+
+Agora a parte que faz o projeto parecer maior do que é: três portas para a mesma casa. Linha
+de comando, janela e um servidor para agentes de IA. E o truque é que não são três programas.
