@@ -70,15 +70,24 @@ The reference build restored all four files byte-identically from baselines the
 Rust wrote, which also proves the baseline format is compatible in both
 directions.
 
-### 2026-12-13, second run, reported not measured
+### 2026-12-13, second run: apply recovered a client that had lost its mods
 
-The installed `0.2.2` build was used again on the same client: mods applied, game
-launched, played in-game, "works without problems". Recorded as a field report and
-nothing more. It carries no counts, no `active.json` snapshot and no before/after
-comparison, and the report did not say whether restore was exercised in this
-sitting. It adds a second independent observation of the apply path; it does not
-add evidence about undo, about every target rendering, or about stability over
-time.
+Reported from the user's own client with the installed `0.2.2` build: the mods were gone from the
+game, and **Apply** put them back without re-importing or re-preparing anything. The same session
+then reported the state through the command line:
+
+```
+$ umml status
+game running | 13 file(s) written by this manager
+```
+
+That last line is the only measurement in this entry, and it is worth having: the manager knows how
+many files it wrote (13), and only one of the two remaining files from the 2026-12-09 run is
+accounted for. The count differed between the two entries (15 then, 13 now) and neither entry
+records which profile was selected, so the difference is unexplained rather than interesting.
+
+Still not proven here: that undo works (the game was already running, and restore was not exercised
+in this sitting), that every target rendered, or anything about stability over time.
 
 ## Environment
 

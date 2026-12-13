@@ -42,7 +42,7 @@ fn main() -> ExitCode {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
             | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
-            | "inspect" | "update" | "updates" => command = argument,
+            | "inspect" | "update" | "updates" | "status" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--version" | "-V" => command = "version".to_string(),
             "--manager" => {
@@ -400,6 +400,27 @@ fn main() -> ExitCode {
                     }
                 }
             }
+        }
+        "status" => {
+            // The window had this and the command line did not, which meant the most
+            // obvious command a user can type answered "a command is required".
+            let running = umml_core::ui_api::game_running().unwrap_or(false);
+            let active_targets = umml_core::claims::read_active(&manager)
+                .map(|active| active.len())
+                .unwrap_or(0);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"running": running, "active_targets": active_targets})
+                );
+            } else {
+                println!(
+                    "game {} | {} file(s) written by this manager",
+                    if running { "running" } else { "closed" },
+                    active_targets
+                );
+            }
+            ExitCode::SUCCESS
         }
         "usage" => match umml_core::ui_api::usage(&manager) {
             Ok(entries) => {
@@ -1182,6 +1203,7 @@ Commands
   profile list           Show profiles
   profile create <name>  Create an empty profile
   updates                List installed mods with a newer catalogue file
+  status                 Whether the game is running, and how many files this manager wrote
   info <mod-id>          Show one mod: source, targets, prepared path, profiles
   usage                  Disk used by each mod, and orphans
   delete <mod-id>        Delete a mod's files and its registry entry
