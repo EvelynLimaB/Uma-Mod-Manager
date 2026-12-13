@@ -87,7 +87,12 @@ pub fn handle(manager: &Path, body: &str) -> String {
             if url.is_empty() {
                 return json!({"id": id, "ok": false, "error": "thumb needs a url"}).to_string();
             }
-            reply(id, ui_api::cache_thumbnail(manager, url))
+            // The page needs a named object, not a bare string: `data.name` is what it
+            // builds the umml:// URL from.
+            reply(
+                id,
+                ui_api::cache_thumbnail(manager, url).map(|name| json!({ "name": name })),
+            )
         }
         "plan" => reply(
             id,

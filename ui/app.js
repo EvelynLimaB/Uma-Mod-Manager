@@ -771,7 +771,11 @@ async function loadThumb(entry, card) {
   }
   const response = await call("thumb", { url: entry.thumbnail });
   if (!response || !response.ok) return;
-  const source = response.data.dataUrl || (response.data.name ? `umml://localhost/thumbs/${response.data.name}` : "");
+  // Accept both shapes: an object with `name`/`dataUrl`, or a bare name string.
+  const data = response.data;
+  const name = typeof data === "string" ? data : data && data.name;
+  const dataUrl = data && data.dataUrl;
+  const source = dataUrl || (name ? `/thumbs/${name}` : "");
   if (!source) return;
   state.thumbs[entry.id] = source;
   cover.style.backgroundImage = `url("${source}")`;

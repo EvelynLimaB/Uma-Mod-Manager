@@ -180,7 +180,17 @@ mod window {
                     {
                         return respond(404, "text/plain", b"not found".to_vec());
                     }
-                    return match fs::read(thumbs.join(name)) {
+                    let read = fs::read(thumbs.join(name));
+                    if std::env::var_os("UMML_UI_TRACE").is_some() {
+                        eprintln!(
+                            "ui thumbs/{name} -> {}",
+                            match &read {
+                                Ok(bytes) => format!("200 ({} bytes)", bytes.len()),
+                                Err(error) => error.to_string(),
+                            }
+                        );
+                    }
+                    return match read {
                         Ok(bytes) => respond(200, image_type(&bytes), bytes),
                         Err(_) => respond(404, "text/plain", b"not found".to_vec()),
                     };
