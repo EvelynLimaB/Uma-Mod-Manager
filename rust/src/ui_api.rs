@@ -725,6 +725,10 @@ pub fn detect(manager: &Path) -> Result<DetectReport, UiError> {
 
 /// Native folder picker. An empty string means the user cancelled, which is not
 /// an error and must not be reported as one.
+///
+/// The dialog is a Windows feature: the window itself only exists there. On Linux
+/// the CLI takes a path, so this says so instead of pretending.
+#[cfg(windows)]
 pub fn pick_folder() -> String {
     rfd::FileDialog::new()
         .set_title("Select a mod folder")
@@ -733,7 +737,13 @@ pub fn pick_folder() -> String {
         .unwrap_or_default()
 }
 
+#[cfg(not(windows))]
+pub fn pick_folder() -> String {
+    String::new()
+}
+
 /// Native archive picker for the formats the importer accepts.
+#[cfg(windows)]
 pub fn pick_archive() -> String {
     rfd::FileDialog::new()
         .set_title("Select a mod archive")
@@ -742,6 +752,11 @@ pub fn pick_archive() -> String {
         .pick_file()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+pub fn pick_archive() -> String {
+    String::new()
 }
 
 fn profiles_document(manager: &Path) -> Result<Value, UiError> {

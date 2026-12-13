@@ -35,3 +35,25 @@ jobs:
       - run: cargo test --all-targets
 
       - run: cargo clippy --all-targets -- -D warnings
+
+  # The engine, the CLI and MCP must build on a bare Ubuntu runner: no GTK, no
+  # WebKit, no OpenSSL headers. The window is Windows-only by design.
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - run: cargo test --all-targets
+
+      - run: cargo clippy --all-targets -- -D warnings

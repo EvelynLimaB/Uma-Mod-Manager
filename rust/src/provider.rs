@@ -139,14 +139,26 @@ pub fn browse(
 fn client() -> Agent {
     let config = Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
+        .tls_config(tls())
         .build();
     config.into()
+}
+
+#[cfg(windows)]
+fn tls() -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::NativeTls)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build()
+}
+
+/// Elsewhere, the pure-Rust stack: a bare Linux box needs no OpenSSL headers.
+#[cfg(not(windows))]
+fn tls() -> TlsConfig {
+    TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .root_certs(RootCerts::WebPki)
+        .build()
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
