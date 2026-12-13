@@ -35,6 +35,17 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 3. Verify the download first if you like:
    `Get-FileHash <file> -Algorithm SHA256` against `SHA256SUMS.txt`.
 4. Prefer no installer? Take the portable `...-unsigned.zip`, unzip it and run `Run.cmd`.
+5. **Check it worked.** Open **Uma Mod Manager** from the Start Menu. The window opens on your
+   library, with Discover, Conflicts and Settings in the tabs along the top.
+
+> [!NOTE]
+> **What it needs.** Windows 10 or 11, 64-bit, and the WebView2 runtime — which ships with Windows
+> 11 and is a Microsoft download on Windows 10. No administrator rights, and no Visual C++
+> redistributable, because the C runtime is linked statically.
+
+The installer does not touch `PATH`, so the command line lives inside the program folder:
+`"%LOCALAPPDATA%\Programs\Uma Mod Manager\umml.exe" --version` prints `umml 0.2.2`. The portable
+zip has the same binaries beside `Run.cmd`.
 
 > [!WARNING]
 > **The build is not code-signed.** Windows may warn that the publisher is unknown, and some

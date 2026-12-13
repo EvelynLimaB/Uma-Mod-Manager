@@ -1,0 +1,93 @@
+The file that prevents a disaster.
+
+Start with the question this file exists for. A mod package is content from a stranger. The names of
+its files were chosen by somebody else. What happens if that somebody chose a name like two dots,
+slash, Windows, System32?
+
+If your answer is "the program copies it and Windows allows it", you have just written a malware
+installer. Not out of malice. Out of inattention.
+
+safety dot R S exists so that the answer is never "it allows it".
+
+Three defences, three names.
+
+First: a relative path cannot leave its root. The program takes the path from the package, joins it
+with the game folder, resolves it, and checks that the result starts with the game folder. If it does
+not, refuse.
+
+Refusing instead of fixing is a decision. Fixing looks kind and is poison. You turn an attack into
+"it sort of worked", and the user never learns that the package tried to escape.
+
+Second: names Windows does not accept are refused. You knew that CON, PRN, AUX, NUL, COM1 and LPT1
+are reserved names on Windows since 1981? You cannot create a file with those names, not even with an
+extension. A name also cannot end with a dot or a space. Windows accepts the call and then the file is
+gone.
+
+A package built on Linux can contain those names, because Linux never complained about them. Without
+this defence the program copies half the mod, hits a CON, fails, and leaves the game with half a mod
+applied.
+
+Third: a write lock. One process writes at a time. The technical name is advisory lock: a special
+file the program tries to create exclusively. If it already exists, somebody is working. The second
+process waits or gives up with "busy".
+
+Advisory is the honest word. The operating system does not stop anybody from writing. The lock is an
+agreement between polite processes. It covers the real case: you click Apply in the window and, by
+accident, run the apply command in a terminal. Two writers, one mess.
+
+And there is a piece of robustness worth gold in there. If the program dies while holding the lock,
+the lock is orphaned. So it expires. After ten minutes the next process assumes the owner is dead and
+takes it. Without that, one crash would make the program unusable until a reboot.
+
+Now the heart of Rust, which is simpler than its reputation.
+
+There are no hidden exceptions. A function that can fail says so in its return type: a Result is
+either the thing, or the reason. Never both. Never neither.
+
+Think of a bank form. Either the money leaves and you get a receipt, or it does not and you get the
+reason for the refusal. There is no "it worked, I think". And the important part: the receipt and the
+refusal are different objects. You cannot use one as the other without writing unwrap, which is the
+most honest word in the language. It means "I bet this cannot fail, and if it does, I break".
+
+The question mark operator is the abbreviation for that tedium. A line ending in a question mark says:
+if this failed, return the failure to my caller; if it worked, carry on with the value. Without it you
+would write a five-line match around every operation, and real programs have hundreds of them.
+
+What the question mark does not do is hide the error. It propagates. The caller decides what happens.
+The program swallows an error only if somebody writes that on purpose.
+
+Two types for paths, and the difference is the same as String against &str. Path is the borrowed
+view. PathBuf is the owner, the one you can grow. They exist because a path is not text. Windows
+separates with a backslash, and paths can carry drive prefixes and long-path forms. Treating a path
+as a string and joining it with a slash is the artisanal way to create a bug, and the most common way
+to leak out of a folder.
+
+PathBuf knows how to push. Canonicalize knows how to resolve. And because the type is not text, the
+compiler stops you from passing a path where text is expected. That feels like bureaucracy until the
+day it prevents you from calling the wrong function.
+
+Last, Drop. Rust has no garbage collector, and it has something better. When a value leaves its scope,
+its cleanup runs. Automatically. No try and finally, nothing to forget.
+
+The lock uses exactly that. There is no release function for anyone to forget. There is an
+implementation of Drop on the guard. When the guard dies, at the end of the function, on a return, on
+a question mark that propagated, the drop runs and the lock is released. The release is guaranteed by
+the shape of the code, not by the discipline of who wrote it.
+
+Keep that idea. It is why this program can promise to leave nothing half-written: the guarantees are
+in the structure, not in somebody's memory.
+
+Where the bank comparison breaks: a bank has a human who can decide. Here there is nobody. A Result is
+just a type. The decision is written, in code, with a match or a question mark.
+
+Recap.
+
+A relative path that leaves the root is refused, not corrected.
+
+Reserved Windows names are refused before they become a mess.
+
+The question mark propagates failures and Drop cleans up on its own. Guarantees by structure, not by
+discipline.
+
+(sigh) Next chapter. We have identity and we have defence. What we do not have is the hardest thing of
+all. How do you know where you stopped after the power went out halfway through a copy?
