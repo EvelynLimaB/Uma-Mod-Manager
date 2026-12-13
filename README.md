@@ -3,18 +3,35 @@
 [![Legacy compatibility checks](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/python-checks.yml/badge.svg)](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/python-checks.yml)
 [![Linux Manager checks](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/manager-checks.yml/badge.svg)](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/manager-checks.yml)
 [![Windows Manager checks](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/manager-windows-checks.yml/badge.svg)](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/manager-windows-checks.yml)
+[![Rust engine checks](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/rust-checks.yml/badge.svg)](https://github.com/EvelynLimaB/Uma-Mod-Manager/actions/workflows/rust-checks.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7651a8.svg)](LICENSE)
 
-**Uma Mod Manager** is a cross-platform mod manager and mod-development workspace for **Umamusume Pretty Derby**. It is a fork and continuation of [UMML / UmaMusume Mod Loader](https://github.com/tumugu/UmaMusume_Mod_Loader), rebuilt around one practical objective:
+**Uma Mod Manager** is a mod manager and mod-development workspace for **Umamusume Pretty Derby**.
+It is a fork and continuation of [UMML / UmaMusume Mod Loader](https://github.com/tumugu/UmaMusume_Mod_Loader).
 
-> **Two implementations live in this repository.** The Python manager at the root is
-> the reference build and is frozen. The rewrite under development is the Rust engine
-> in [`rust/`](rust/README.md) — build, tests and a reading order are documented there.
+> Make installing mods safe and boring, and make creating mods easy enough that more people
+> actually make them.
 
-## Download the Rust engine (Windows, Global)
+- **Players** get installation detection, validated imports, automatic preparation, profiles, options, conflict explanations, verified deployment, restoration, and diagnostics.
+- **Mod creators** get package workspaces, source-bundle inspection, character/dress/part targeting, compatibility editing, configurable variants, validation, testing, and growing asset/data tools.
+
+No user should need to manually prepare or re-prepare a mod. That is internal plumbing and belongs inside the Manager rather than beside the Apply button.
+
+## Two implementations live in this repository
+
+| | what it is | state |
+|---|---|---|
+| [`rust/`](rust/README.md) | the engine under development: CLI, native window, MCP server, 158 automated tests | **`0.2.2`** — the build to install. Windows x64, Global |
+| the Python manager at the root | the original manager, kept as the **behavioural oracle** | frozen at `0.2.0~alpha22` |
+
+The Python build is not abandoned. It is the reference that decides what the Rust build must do in
+the situations nobody documented, and it keeps shipping for Linux, where the Rust window does not
+exist yet.
+
+## Install (Windows, Global)
 
 1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v)
-   and take `umml-<version>-windows-x64-setup.exe`.
+   and take `umml-<version>-windows-x64-setup.exe` — currently `0.2.2`.
 2. Run it. It installs for the current user only (no administrator prompt) and adds
    a Start Menu entry; a desktop shortcut is optional.
 3. Verify the download first if you like:
@@ -26,21 +43,32 @@ The build is not code-signed: Windows may warn that the publisher is unknown.
 `Run.cmd` (portable) and the release notes say what to do if the executable is
 blocked outright. Data lives in `%LOCALAPPDATA%\UMML Manager`; uninstalling removes
 the program, and deleting that folder removes the data. Scope: Global, Windows x64.
+On Linux the engine ships as CLI and MCP server only — see [`docs/LINUX.md`](docs/LINUX.md).
 
-> Make installing mods safe and boring, and make creating mods easy enough that more people actually make them.
+## Status
 
-- **Players** get installation detection, validated imports, automatic preparation, profiles, options, conflict explanations, verified deployment, restoration, and diagnostics.
-- **Mod creators** get package workspaces, source-bundle inspection, character/dress/part targeting, compatibility editing, configurable variants, validation, testing, and growing asset/data tools.
-
-No user should need to manually prepare or re-prepare a mod. That is internal plumbing and belongs inside the Manager rather than beside the Apply button.
-
-> **Current status:** `0.2.0~alpha22` Community Test prerelease. Windows portable, Debian, and AppImage packages are produced from the same release source and validated independently. Keep the previous package for rollback, verify checksums, close the game before write operations, and use expendable or independently backed-up data for recovery testing.
->
-> Alpha22 includes the audited responsive UI, Veteran Roster, importer hardening, standalone Werseter host, GameBanana download-count hydration, and the browser-assisted GameBanana download bridge. Official `uma-mod-manager:` one-click / Remote Install registration is planned separately.
->
-> The preserved original UMML compatibility layer remains version `1.5.0-linux.6`; it is not the version of the new Manager application.
+- **Rust engine `0.2.2`** — the version to install. Installed and started on a clean Windows
+  (Windows Sandbox, no Visual C++ redistributable), C runtime linked statically, 158 tests, clippy
+  clean on Windows and Linux. Unsigned, so SmartScreen may warn on first run.
+- **Python manager `0.2.0~alpha22`** — frozen reference. Windows portable, Debian and AppImage
+  packages are produced from that same source and validated independently. Keep the previous
+  package for rollback, verify checksums, close the game before write operations, and use
+  expendable or independently backed-up data for recovery testing.
+- The preserved original UMML compatibility layer remains `1.5.0-linux.6`; it is the version of
+  neither manager.
 
 ## Start here
+
+**Rust engine** — the build under development:
+
+- [Engine documentation: build, tests, reading order](rust/README.md)
+- [Understanding the Program](docs/ENTENDENDO_O_PROGRAMA.md) — a 17-chapter course on why each
+  module exists, what breaks without it, and how to add a feature
+- [Linux notes](docs/LINUX.md) — what works there and what does not
+- [Signing](docs/SIGNING.md) — why the build is unsigned and what a certificate would change
+- [Handoff and measured status](docs/STATUS.md) — environment, commands, field evidence, known traps
+
+**Python manager** — the frozen reference build:
 
 - [Alpha22 Community Test notes](docs/releases/0.2.0-alpha.22.md)
 - [Testing and feedback](docs/TESTING_AND_FEEDBACK.md)
@@ -127,7 +155,7 @@ Uma Mod Manager credits and launches user-supplied external tools, but does not 
 11. Ordinary creator workflows should not require JSON editing.
 12. Windows and Linux are independently validated first-class targets.
 
-## Downloads
+## Python manager downloads
 
 Permanent Community Test builds are published as GitHub prereleases after exact-head validation:
 
