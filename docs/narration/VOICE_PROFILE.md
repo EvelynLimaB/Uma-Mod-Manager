@@ -90,6 +90,51 @@ cut by hand and spliced in by our code.
 The transcript of the reference clip proves the pattern: a laugh that overlaps speech cannot be
 separated by cutting, because the two sounds are one signal. A laugh between phrases can.
 
+## Why one laugh cannot be made to sound like several
+
+Tried and rejected, in order, each measured by ear and by number:
+
+| attempt | result |
+|---|---|
+| `asetrate` pitch shift ±2 semitones | 200 cents, formants dragged along: sounded like a filter, not a person |
+| `rubberband` ±50 cents with `formant=preserved` | correct technique, still told apart instantly when heard back to back |
+| tempo 0.96 and 1.05, level and EQ variations | same laugh with an effect on it |
+
+The conclusion is about the material, not the tools: 0.58 s of one rhythmic syllable has no room to
+vary. Any processing big enough to be heard is big enough to be heard as processing.
+
+What the research does say, and what matters more than variation: game audio practice is 3-4
+variations, never the same cue twice in a row, random pitch within ±5%. Habituation measurements put
+the drop-off around the third exposure. With three or four laughs across 84 minutes, twenty minutes
+apart, the count is not the problem — identical acoustics at close range is.
+
+So the plan is at most two uses of the real laugh in the whole course, in different chapters, and a
+second engine generating additional takes if more are needed.
+
+### The second engine was tested and does not work either
+
+Chatterbox Nano (110M, MIT) was tried, because its documentation lists `[laugh]` and `[chuckle]`, it
+clones from a reference clip, and it is fast: 5.8 s to load, **RTF 1.41-1.50** on CPU against Lure's
+8. Here is what came out:
+
+| engine | tag | result |
+|---|---|---|
+| Lure 0.6B | `(laugh)`, `(giggle)` | nothing |
+| Lure 0.6B | `(chuckle)` | a cough |
+| Chatterbox Nano | `[laugh]` | no laughter |
+| Chatterbox Nano | `[chuckle]` | a derisive "huh" |
+
+The timbre is also not the cloned voice, which is the whole premise of the course. So generated
+laughter is not available at this model size, and using a different model for the whole narration
+would trade a familiar voice for a laugh.
+
+Two practical notes from that attempt, so nobody repeats them: the `perth` package on PyPI is an
+unrelated library by another author — the dependency is `resemble-perth` from
+`github.com/resemble-ai/Perth`, and installing the wrong one fails at model load with
+`'NoneType' object is not callable`. And installing one package over another while a process is
+importing it produces confusing tracebacks; the fix is to stop the process, then install.
+
+
 The real laugh from the source recording is co-articulated with a word, so it cannot be spliced in
 cleanly. A scan of the full 14-minute recording for laugh-like regions (voiced plus 3.5-9 Hz
 amplitude modulation) produced five candidates in `scripts/find_laughs.py`; if one of them is a laugh
