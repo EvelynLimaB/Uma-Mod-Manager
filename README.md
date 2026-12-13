@@ -78,29 +78,28 @@ exist yet.
 
 I want to send someone a link. They install it, their mods work, nothing breaks.
 
-That sounds modest. It is not. The build I published in December installed cleanly and then refused
-to start on a Windows that did not have the Visual C++ runtime, which is most of them.
+The build I published in December installed cleanly and then refused to start on a Windows that had
+no Visual C++ runtime, which is what a fresh install looks like. The distance between that sentence
+and reality is a short list of concrete things.
 
-So this is not a roadmap. It is the list of things standing between that sentence and reality.
-
-The Rust build is the product now. The Python manager stays around as the oracle for the question
+The Rust build is what you download. The Python manager stays around as the oracle for the question
 "what did the old one do here?", and it has answered that more than once.
 
-Linux is half done. The CLI and the MCP server build and pass their tests on a plain Ubuntu runner.
-The window is missing because nobody wrote the packaging for it yet.
+On Linux the CLI and the MCP server build and pass their tests on a plain Ubuntu runner. The window
+is missing because nobody wrote its packaging yet.
 
-Discover has to work without anyone thinking about it: covers that load on the first try, filters
-that filter, adult content hidden until asked for.
+Discover needs to work without anyone thinking about it. The covers load on the first try. Adult
+content stays hidden unless you ask for it.
 
 SmartScreen still warns people, and on some machines it does worse than warn. A certificate is the
-honest fix. An explanatory paragraph is not the same thing as not being blocked.
+honest fix; an explanatory paragraph does not stop a block from happening.
 
-The app should update itself. Today it checks whether your mods have new versions and has no idea
-about its own.
+Today the app checks whether your mods have new versions and has no idea about its own. That needs
+to change too.
 
-Then there is testing on machines that are not mine. The worst bugs here were environment bugs: a
-clean Windows without the C runtime, unsigned files refused by policy, a log reporting success while
-the covers were blank. All three appeared the moment the program ran somewhere new.
+Most of my testing happens on machines that are not mine, and that is where the worst bugs came
+from: a clean Windows without the C runtime, unsigned files refused by policy, a log reporting
+success while the covers were blank. All three appeared the moment the program ran somewhere new.
 
 And I keep studying what I built. [`docs/ENTENDENDO_O_PROGRAMA.md`](docs/ENTENDENDO_O_PROGRAMA.md)
 is seventeen chapters written to be listened to, because that is how I study, and it doubles as a
@@ -108,8 +107,8 @@ check that I can still explain the code.
 
 ## What I won't do
 
-I won't port a Python feature just because it exists. The old build is the oracle for behaviour, not
-a checklist of work.
+I won't port a Python feature just because it exists. The old build is the oracle for behaviour, and
+that is a different job from a checklist of work.
 
 There will be no web browser inside the manager. The window shows data from a provider's API and
 draws it with our own HTML. Third-party scripts do not get to run next to something that writes into

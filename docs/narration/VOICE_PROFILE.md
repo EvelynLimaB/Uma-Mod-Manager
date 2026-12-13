@@ -53,15 +53,24 @@ Tested one tag at a time, in short sentences, on the same voice.
 
 | tag | result |
 |---|---|
-| `(giggle)` | **laughs** — the only working laugh |
-| `(sigh)` | **sighs** |
+| `(sigh)` | **sighs** — the only tag confirmed to do what it says |
+| `(giggle)` | nothing |
 | `(laugh)` | nothing, or a breath |
 | `(chuckle)` | a **cough** |
 | `(nervous laugh)` | "uhum" |
-| `(snort)` | not confirmed |
+| `(snort)` | not tested |
 
-An earlier attempt to have the laugh performed produced two deep breaths instead, which is how the
-tag vocabulary was discovered to be partial in this engine.
+So: **no laugh tag works in this engine.** An earlier attempt to get a laugh produced two deep
+breaths, then a cough, then silence — each on a different tag. The vocabulary is partial and nothing
+in the engine's documentation says so.
+
+Two consequences, and they matter more than the tag table:
+
+1. A stray tag is not harmless. `(chuckle)` inserts a cough into an explanation about journals.
+   The script may therefore contain **only `(sigh)`**, nothing else in parentheses.
+2. Humour has to come from the writing: short sentences, direct address, a rhetorical question, a
+   repetition that lands. That was always the stronger lever — the tags were a shortcut that does
+   not exist here.
 
 The real laugh from the source recording is co-articulated with a word, so it cannot be spliced in
 cleanly. A scan of the full 14-minute recording for laugh-like regions (voiced plus 3.5-9 Hz

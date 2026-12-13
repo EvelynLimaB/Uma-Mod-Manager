@@ -1,0 +1,74 @@
+The identity of an installation.
+
+Here is a question that looks trivial and is not. Which game is this mod installed into?
+
+You have a folder. Done, right? No.
+
+The same computer can hold two copies of the game, one on the SSD and one on an external drive.
+Two people can run it, one from Steam and one from a standalone install. And the case that breaks
+everything: the drive letter changes. Today it is D, tomorrow the external drive comes back as E.
+
+If the program identifies an installation by its path as text, it decides this is a different
+installation. Then it does the worst possible thing. It restores the wrong baseline over your game,
+or it decides there is no baseline at all and refuses to undo anything.
+
+So the identity is not the raw path. It is the SHA-256 hash of the canonical path, cut to the first
+twenty characters.
+
+Three decisions hide in that sentence.
+
+Canonical means resolved. No double dots, no symbolic link in the middle, the form the operating
+system considers final. Two different strings that point to the same folder end up with the same
+name. Typing differences and link differences stop mattering.
+
+Hash means turned into a fixed-size number. Twenty characters, hexadecimal. You get a short name
+that is safe as a folder name, and you get something better: an identity you cannot invent by
+accident. If the folder does not exist, the hash does not exist. Identity is derived, never guessed.
+
+Twenty is a size choice. Twenty hex characters is eighty bits. Accidental collision is fiction at
+that scale, and the name still fits comfortably in a Windows folder name.
+
+What that buys you: move the game from D to E and the program recognises it. Copy the game and the
+program recognises a different installation, because the path changed and the hash changed. Both at
+once, with no exception table anywhere.
+
+Now, the Rust in this file.
+
+String is a notebook. You own it, you can add pages, you can tear one out. &str is a page in
+somebody else's notebook, held through plastic: you can read it and you cannot write on it. Every
+function that only reads takes &str. Every structure that has to keep the text takes String. Reading
+does not ask for ownership. Keeping does.
+
+Where that comparison breaks: &str has nothing to do with size. A &str can point at ten megabytes.
+What changes is your right to write, and who guarantees the notebook still exists. That second part
+is the lifetime, and it is the price you pay for not having a garbage collector.
+
+target dot R S is full of pure functions. Input, output, nothing else. No disk, no global, no
+printing. In Rust that is not a style preference, it is testability. A pure function needs no
+preparation: call it, compare the result. Which is why the tests in this file are small and fast.
+There is nothing to set up.
+
+One temptation to avoid, and it is real. Store identifiers in a database: id one, id two, id three.
+Lose that file and the numbers mean nothing. Two programs running at once invent different numbers
+for the same folder.
+
+Deriving the identity from the data itself makes it reproducible. Any process, at any moment,
+computes the same name for the same folder. No coordination, no central registry. That is what
+determinism buys, and this program leans on it everywhere.
+
+Recap.
+
+Identity is the hash of the canonical path, twenty characters. Derived, never invented.
+
+String keeps, &str reads. Keeping asks for ownership.
+
+A pure function never touches the world, so it tests without preparation.
+
+(sigh) Here is the question I end every chapter with. What would break if this file did not exist?
+
+Every stored record of which game has which mod would be keyed on something that can change. Rename
+a folder, plug in a drive, and the program would quietly start believing your mods had never been
+installed. It would offer to install them again over the top of themselves.
+
+Next chapter. Identity is solved. Now the part that should scare you more. What stops a hostile mod
+from writing outside the game folder?
