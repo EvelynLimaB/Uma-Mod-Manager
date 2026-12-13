@@ -1,0 +1,38 @@
+name: docs checks
+
+# Documentation rots in ways compilers never catch: a README advertising a version that
+# is not the one being released, a link to a file that was renamed, an anchor pointing at
+# a heading nobody has any more. Each of those shipped here at least once and cost an hour
+# of reading to find. This job finds them in seconds.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.md"
+      - "scripts/docs_audit.py"
+      - ".github/workflows/docs-checks.yml"
+  pull_request:
+    paths:
+      - "**.md"
+      - "scripts/docs_audit.py"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Blocking: version claims, links, anchors, the docs index, code fences.
+      - name: Doc consistency
+        run: python scripts/docs_audit.py --strict
+
+      # Advisory: the prose markers. A ratio is a smell, not a failure, and a feature
+      # list is allowed to be a list.
+      - name: Prose markers
+        run: python scripts/prose_lint.py README.md
+        continue-on-error: true

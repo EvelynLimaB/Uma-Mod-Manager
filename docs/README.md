@@ -19,6 +19,18 @@ Start with the document matching the job at hand. Reading every architecture not
 | [`../NOTICE.md`](../NOTICE.md) | Everyone | Original UMML lineage, external-tool credits, licensing boundaries, and third-party notices |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributors | Repository boundaries, development checks, safety rules, fixtures, testing reports, and review requirements |
 
+## The Rust engine
+
+| Document | Audience | Purpose |
+| --- | --- | --- |
+| [`ENTENDENDO_O_PROGRAMA.md`](ENTENDENDO_O_PROGRAMA.md) | Everyone | A 17-chapter course on the engine, written to be listened to: why each module exists, what breaks without it, and how to add a feature (in Portuguese) |
+| [`STATUS.md`](STATUS.md) | Everyone | Handoff: environment, commands, field evidence, and the traps already paid for |
+| [`PORT_SPEC.md`](PORT_SPEC.md) | Contributors | The behaviour the port must reproduce, and the invariants it encodes |
+| [`SURFACES.md`](SURFACES.md) | Contributors | What the window, the CLI and the MCP server can each do |
+| [`SIGNING.md`](SIGNING.md) | Everyone | Why the build is unsigned, what a certificate changes, and the options on the table |
+| [`UX_PASS.md`](UX_PASS.md) | Contributors | What comparable managers settled on, and what this interface is still missing |
+| [`ROADMAP_GLOBAL.md`](ROADMAP_GLOBAL.md) | Everyone | The Global-server roadmap the port is measured against |
+
 ## Player and creator references
 
 | Document | Purpose |
