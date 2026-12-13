@@ -57,6 +57,45 @@ On Linux the engine ships as CLI and MCP server only — see [`docs/LINUX.md`](d
 - The preserved original UMML compatibility layer remains `1.5.0-linux.6`; it is the version of
   neither manager.
 
+## What I'm working towards
+
+I'm not trying to build the biggest mod manager. I'm trying to build one that does not lose
+anybody's mods, and then make it pleasant enough that people actually use it instead of fighting it.
+
+Where that is going, in the order I care about it:
+
+- **Finish the engine, not the demo.** The Rust build should be the manager, not a preview of one.
+  Same engine behind the window, the command line and the MCP server — one behaviour, three doors —
+  so a rule can never be true in one place and false in another.
+- **Linux without excuses.** The CLI and the MCP server already build and test on a bare Ubuntu.
+  The window is packaging work, not engine work, and it stays on the list until it exists.
+- **A Discover screen that is actually usable.** Covers that load, filters that mean something,
+  adult content off unless you ask for it, and a filter system general enough that I stop adding
+  one-off toggles every time somebody wants a new axis.
+- **Installs that stop looking suspicious.** The build is unsigned, which means SmartScreen warns
+  people about a program that is fine. A certificate fixes that honestly; pretending it does not
+  matter does not.
+- **Updates for the app, not just for the mods.** Right now the manager knows when a mod has a new
+  version and has no opinion about itself. That is backwards.
+- **Somebody else's machine.** Every disaster this project found came from running it somewhere
+  that was not my machine — a clean Windows with no redistributable, a policy that refused an
+  unsigned copy, a log that said success while the screen was empty. More of that, earlier.
+- **Learning it out loud.** [`docs/ENTENDENDO_O_PROGRAMA.md`](docs/ENTENDENDO_O_PROGRAMA.md) exists
+  because I wanted to understand my own code well enough to keep extending it, and because audio is
+  how I actually study. If it helps somebody else, good.
+
+## What I'm not doing
+
+- Not porting a Python feature just because it exists. The Python build is the oracle for
+  behaviour, not a checklist of things to copy.
+- Not putting a web browser inside the manager. The window shows data from a provider's API and
+  renders it with our own HTML; third-party scripts do not get to run next to something that writes
+  into a game folder.
+- Not making the user configure what the program can figure out. Detection is evidence, not a
+  question to ask first.
+- Not promising a filter that cannot exist. Adult content is flagged by the uploader, and that is a
+  proxy — the README of the feature says so instead of claiming a perfect classifier.
+
 ## Start here
 
 **Rust engine** — the build under development:
