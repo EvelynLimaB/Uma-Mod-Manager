@@ -72,6 +72,24 @@ Two consequences, and they matter more than the tag table:
    repetition that lands. That was always the stronger lever — the tags were a shortcut that does
    not exist here.
 
+## Laughs: an asset, not a tag
+
+Since no tag produces laughter, the laugh in the audio is a **real recording of the same voice**,
+cut by hand and spliced in by our code.
+
+| | |
+|---|---|
+| source | `PODCAST HALLOWEEN.wav`, 12:24.5 |
+| cut | the owner's own selection in Audacity, exported as `Documents\Audacity4\laugh.wav`, 1.41 s |
+| processed | noise reduction, -18 LUFS, true peak -1.5 dB, 24 kHz mono |
+| chosen over automation | a detector written for this found 22 candidates and zero laughs; its own known-positive (the 6.5 s laugh in the ASMR recording) never ranked. The instrument was wrong, not the audio |
+| marker in the script | `{{LAUGH}}` |
+| why a marker | tags are half understood by this engine; a marker in double braces is read by our code and never reaches the model |
+| placement | 120 ms of silence on each side, so the laugh does not butt against either neighbour |
+
+The transcript of the reference clip proves the pattern: a laugh that overlaps speech cannot be
+separated by cutting, because the two sounds are one signal. A laugh between phrases can.
+
 The real laugh from the source recording is co-articulated with a word, so it cannot be spliced in
 cleanly. A scan of the full 14-minute recording for laugh-like regions (voiced plus 3.5-9 Hz
 amplitude modulation) produced five candidates in `scripts/find_laughs.py`; if one of them is a laugh

@@ -52,6 +52,13 @@ LOUDNESS = "I=-16:TP=-1.5:LRA=11"
 KEEP_TAG = re.compile(r"\(sigh\)", re.IGNORECASE)
 ANY_TAG = re.compile(r"\([a-zA-Z ]+\)")
 
+# Where a laugh goes, marked in the script as {{LAUGH}}. Not a parenthesised tag: this engine
+# turns (chuckle) into a cough and ignores (laugh), and a marker it cannot mispronounce is safer
+# than a tag it half understands. The asset is the real laugh, cut by hand from the source
+# recording, normalised to -18 LUFS.
+LAUGH_TOKEN = "{{LAUGH}}"
+LAUGH_ASSET = os.path.join(os.environ["LOCALAPPDATA"], "tts", "podcast", "asset-riso.wav")
+
 
 def sha256(path):
     digest = hashlib.sha256()
@@ -124,32 +131,50 @@ def narrate(number, script_path, model, state):
     with open(script_path, encoding="utf-8") as handle:
         text = handle.read()
 
+    laugh = None
+    if LAUGH_TOKEN in text:
+        if not os.path.exists(LAUGH_ASSET):
+            raise SystemExit(f"script asks for a laugh but the asset is missing: {LAUGH_ASSET}")
+        laugh, laugh_rate = sf.read(LAUGH_ASSET, dtype="float32")
+        if laugh_rate != SAMPLE_RATE:
+            raise SystemExit(f"laugh asset is {laugh_rate} Hz, expected {SAMPLE_RATE}")
+
     pieces = []
     audio_seconds = 0.0
     generated = 0.0
 
-    for sentence in sentences(text):
-        started = time.perf_counter()
-        wavs, rate = model.generate_voice_clone(
-            text=sentence,
-            language="English",
-            ref_audio=REF,
-            ref_text=REF_TEXT,
-            x_vector_only_mode=False,
-            non_streaming_mode=True,
-            temperature=TEMPERATURE,
-        )
-        elapsed = time.perf_counter() - started
-        audio = np.asarray(wavs[0], dtype=np.float32).squeeze()
-        audio = trim(audio, rate)
-        audio_seconds += len(audio) / rate
-        generated += elapsed
-        pieces.append(audio)
-        pieces.append(np.zeros(int(rate * GAP), dtype=np.float32))
-        print(
-            f"  {len(audio) / rate:5.1f}s audio {elapsed:5.1f}s gerado | {sentence[:56]}",
-            flush=True,
-        )
+    # The laugh token splits the chapter into parts; each part is generated as sentences and the
+    # asset is dropped between them, with a breath of silence on both sides so it does not butt
+    # against either neighbour.
+    for part_index, part in enumerate(text.split(LAUGH_TOKEN)):
+        if part_index > 0 and laugh is not None:
+            pieces.append(np.zeros(int(SAMPLE_RATE * 0.12), dtype=np.float32))
+            pieces.append(laugh)
+            pieces.append(np.zeros(int(SAMPLE_RATE * 0.12), dtype=np.float32))
+            audio_seconds += len(laugh) / SAMPLE_RATE + 0.24
+
+        for sentence in sentences(part):
+            started = time.perf_counter()
+            wavs, rate = model.generate_voice_clone(
+                text=sentence,
+                language="English",
+                ref_audio=REF,
+                ref_text=REF_TEXT,
+                x_vector_only_mode=False,
+                non_streaming_mode=True,
+                temperature=TEMPERATURE,
+            )
+            elapsed = time.perf_counter() - started
+            audio = np.asarray(wavs[0], dtype=np.float32).squeeze()
+            audio = trim(audio, rate)
+            audio_seconds += len(audio) / rate
+            generated += elapsed
+            pieces.append(audio)
+            pieces.append(np.zeros(int(rate * GAP), dtype=np.float32))
+            print(
+                f"  {len(audio) / rate:5.1f}s audio {elapsed:5.1f}s gerado | {sentence[:56]}",
+                flush=True,
+            )
 
     os.makedirs(AUDIO, exist_ok=True)
     wav_path = os.path.join(AUDIO, f"cap-{number}.wav")
