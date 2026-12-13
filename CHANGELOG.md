@@ -2,6 +2,16 @@
 
 All notable changes to the Linux/Proton fork are documented here.
 
+> **Where the Rust engine's history lives.** The engine under `rust/` is released by tag, with an
+> installer and checksums attached to each one, so its changelog is the release list:
+>
+> - [`rust-v0.2.2`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.2) — Discover covers load; README corrected
+> - [`rust-v0.2.1`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.1) — static C runtime; Linux builds; covers still blank
+> - [`rust-v0.2.0`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.0) — Discover screen; **broken on a clean Windows** (`0xC0000135`)
+> - [`rust-v0.1.0`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.1.0) — first public build
+>
+> Everything below documents the Python manager and its compatibility layer.
+
 ## [1.5.0-linux.6] - 2026-07-21
 
 ### Fixed
