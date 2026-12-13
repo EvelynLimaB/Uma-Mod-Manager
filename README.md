@@ -19,14 +19,14 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 
 | I want to… | Go here |
 |---|---|
-| **install it and play** | [Install](#-install-windows-global) |
-| **know what works today** | [Status](#-status) |
+| **install it and play** | [Install](#install-windows-global) |
+| **know what works today** | [Status](#status) |
 | **read or build the code** | [`rust/README.md`](rust/README.md) |
 | **learn how it works** | [Understanding the Program](docs/ENTENDENDO_O_PROGRAMA.md) — a 17-chapter course |
 | **run it on Linux** | [`docs/LINUX.md`](docs/LINUX.md) |
-| **know where it is going** | [What I'm working towards](#-what-im-working-towards) |
+| **know where it is going** | [What I actually want from this](#what-i-actually-want-from-this) |
 
-## 🦀 Install (Windows, Global)
+## Install (Windows, Global)
 
 1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v)
    and take `umml-<version>-windows-x64-setup.exe` — currently **`0.2.2`**.
@@ -50,7 +50,7 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 > **Scope.** Global server, Windows x64. On Linux the engine ships as **CLI and MCP server only** —
 > no window — see [`docs/LINUX.md`](docs/LINUX.md).
 
-## 📊 Status
+## Status
 
 - **Rust engine `0.2.2`** — the version to install.
   Installed and started on a clean Windows (Windows Sandbox, no Visual C++ redistributable),
@@ -63,7 +63,7 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 - The preserved original UMML compatibility layer remains `1.5.0-linux.6`; it is the version of
   neither manager.
 
-## 🧭 Two implementations live in this repository
+## Two implementations
 
 | | what it is | state |
 |---|---|---|
@@ -74,46 +74,55 @@ The Python build is not abandoned. It is the reference that decides what the Rus
 the situations nobody documented, and it keeps shipping for Linux, where the Rust window does not
 exist yet.
 
-## 🎯 What I'm working towards
+## What I actually want from this
 
-I'm not trying to build the biggest mod manager. I'm trying to build one that does not lose
-anybody's mods, and then make it pleasant enough that people actually use it instead of fighting it.
+I want to send someone a link. They install it, their mods work, nothing breaks.
 
-Where that is going, in the order I care about it:
+That sounds modest. It is not. The build I published in December installed cleanly and then refused
+to start on a Windows that did not have the Visual C++ runtime, which is most of them.
 
-- **Finish the engine, not the demo.** The Rust build should be the manager, not a preview of one.
-  Same engine behind the window, the command line and the MCP server — one behaviour, three doors —
-  so a rule can never be true in one place and false in another.
-- **Linux without excuses.** The CLI and the MCP server already build and test on a bare Ubuntu.
-  The window is packaging work, not engine work, and it stays on the list until it exists.
-- **A Discover screen that is actually usable.** Covers that load, filters that mean something,
-  adult content off unless you ask for it, and a filter system general enough that I stop adding
-  one-off toggles every time somebody wants a new axis.
-- **Installs that stop looking suspicious.** The build is unsigned, which means SmartScreen warns
-  people about a program that is fine. A certificate fixes that honestly; pretending it does not
-  matter does not.
-- **Updates for the app, not just for the mods.** Right now the manager knows when a mod has a new
-  version and has no opinion about itself. That is backwards.
-- **Somebody else's machine.** Every disaster this project found came from running it somewhere
-  that was not my machine — a clean Windows with no redistributable, a policy that refused an
-  unsigned copy, a log that said success while the screen was empty. More of that, earlier.
-- **Learning it out loud.** [`docs/ENTENDENDO_O_PROGRAMA.md`](docs/ENTENDENDO_O_PROGRAMA.md) exists
-  because I wanted to understand my own code well enough to keep extending it, and because audio is
-  how I actually study. If it helps somebody else, good.
+So this is not a roadmap. It is the list of things standing between that sentence and reality.
 
-## 🚫 What I'm not doing
+The Rust build is the product now. The Python manager stays around as the oracle for the question
+"what did the old one do here?", and it has answered that more than once.
 
-- Not porting a Python feature just because it exists. The Python build is the oracle for
-  behaviour, not a checklist of things to copy.
-- Not putting a web browser inside the manager. The window shows data from a provider's API and
-  renders it with our own HTML; third-party scripts do not get to run next to something that writes
-  into a game folder.
-- Not making the user configure what the program can figure out. Detection is evidence, not a
-  question to ask first.
-- Not promising a filter that cannot exist. Adult content is flagged by the uploader, and that is a
-  proxy — the feature documentation says so instead of claiming a perfect classifier.
+Linux is half done. The CLI and the MCP server build and pass their tests on a plain Ubuntu runner.
+The window is missing because nobody wrote the packaging for it yet.
 
-## 🧩 Start here
+Discover has to work without anyone thinking about it: covers that load on the first try, filters
+that filter, adult content hidden until asked for.
+
+SmartScreen still warns people, and on some machines it does worse than warn. A certificate is the
+honest fix. An explanatory paragraph is not the same thing as not being blocked.
+
+The app should update itself. Today it checks whether your mods have new versions and has no idea
+about its own.
+
+Then there is testing on machines that are not mine. The worst bugs here were environment bugs: a
+clean Windows without the C runtime, unsigned files refused by policy, a log reporting success while
+the covers were blank. All three appeared the moment the program ran somewhere new.
+
+And I keep studying what I built. [`docs/ENTENDENDO_O_PROGRAMA.md`](docs/ENTENDENDO_O_PROGRAMA.md)
+is seventeen chapters written to be listened to, because that is how I study, and it doubles as a
+check that I can still explain the code.
+
+## What I won't do
+
+I won't port a Python feature just because it exists. The old build is the oracle for behaviour, not
+a checklist of work.
+
+There will be no web browser inside the manager. The window shows data from a provider's API and
+draws it with our own HTML. Third-party scripts do not get to run next to something that writes into
+a game folder.
+
+I won't ask you to configure what the program can find on its own. Detection is evidence, not a
+question to ask first.
+
+And I won't promise a filter that cannot exist. Adult content is flagged by whoever uploaded it.
+That is a proxy, and the feature documentation says so instead of claiming a classifier that gets it
+right every time.
+
+## Start here
 
 **Rust engine** — the build under development:
 
@@ -141,7 +150,7 @@ Where that is going, in the order I care about it:
 - [Documentation index](docs/README.md)
 - [Contributing](CONTRIBUTING.md)
 
-## 🎮 Player features
+## Player features
 
 - Detect supported Windows, Steam, Proton, Wine, DMM, and regional installations.
 - Browse Global and Japan GameBanana catalogues with exact file selection, hydrated download totals, and bounded previews.
@@ -155,7 +164,7 @@ Where that is going, in the order I care about it:
 - Block game-file mutation while the game is running.
 - Preserve settings, profiles, libraries, baselines, and recovery evidence across package upgrades.
 
-## 🛠️ Creator features
+## Creator features
 
 - Create clean package workspaces instead of mystery folders and manual hash surgery.
 - Inspect authored Unity source bundles and map them to the final game targets they own.
@@ -167,7 +176,7 @@ Where that is going, in the order I care about it:
 - Preserve an advanced manifest editor for cases the guided UI cannot express yet.
 - Keep original UMML tools available through a guarded compatibility Studio while native workflows replace them.
 
-## 📖 Read-only Uma data tools
+## Read-only Uma data tools
 
 The Veteran Roster workspace imports validated JSON produced by community tools in the `umadump` / `UmaExtractor` family. It stores scrubbed snapshots with provenance and integrity metadata, rejects unrelated output classes, searches and inspects records, and exports JSON or CSV.
 
@@ -183,7 +192,7 @@ Supported provider families include:
 
 Uma Mod Manager credits and launches user-supplied external tools, but does not bundle projects that lack a compatible declared license.
 
-## 🧱 Core rules
+## Core rules
 
 Twelve rules, and the reason each one exists. A rule without a reason gets removed by the first
 person who finds it inconvenient.
@@ -203,7 +212,7 @@ person who finds it inconvenient.
 | 11 | Ordinary creator workflows should not require JSON editing | a tool that needs hand-edited manifests is a tool for its author only |
 | 12 | Windows and Linux are independently validated first-class targets | a platform nobody tests is a platform that is broken |
 
-## 📦 Python manager downloads
+## Python manager downloads
 
 Permanent Community Test builds are published as GitHub prereleases after exact-head validation:
 
@@ -243,7 +252,7 @@ Verify published artifacts using the accompanying checksum file:
 sha256sum -c SHA256SUMS
 ```
 
-## 🧪 Community Test programme
+## Community Test programme
 
 Alpha22 is designed to collect reproducible player and creator feedback. The release contract provides:
 
@@ -257,7 +266,7 @@ Alpha22 is designed to collect reproducible player and creator feedback. The rel
 
 Read [Testing and feedback](docs/TESTING_AND_FEEDBACK.md) before using a test build.
 
-## 🌐 GameBanana download behavior in alpha22
+## GameBanana download behavior in alpha22
 
 The Manager first attempts the API-supplied HTTPS file transfer. If GameBanana returns a browser-only HTML page instead of archive bytes, the Manager opens that selected file URL in the default browser and waits for the completed matching archive in the normal Downloads directory.
 
@@ -265,7 +274,7 @@ The browser-assisted bridge rejects partial files, symlinks, unrelated archives,
 
 See [GameBanana provider](docs/GAMEBANANA_PROVIDER.md) for details and the `UMML_GAMEBANANA_DOWNLOAD_DIR` override.
 
-## 🕹️ Player workflow
+## Player workflow
 
 1. Launch Uma Mod Manager and confirm the detected installation in Settings.
 2. Browse GameBanana or scan local folders in Discover.
@@ -276,7 +285,7 @@ See [GameBanana provider](docs/GAMEBANANA_PROVIDER.md) for details and the `UMML
 7. Switch profiles or restore vanilla through the same verified deployment engine.
 8. For a test report, use **Settings → Create support bundle**, inspect the JSON, and attach it to the structured issue form.
 
-## ✏️ Creator workflow
+## Creator workflow
 
 1. Select **Library → New package**, or select an imported mod and use **Inspect & edit**.
 2. Add or inspect source assets in the editable workspace.
@@ -288,7 +297,7 @@ See [GameBanana provider](docs/GAMEBANANA_PROVIDER.md) for details and the `UMML
 
 The detailed workflow is in [Mod creator guide](docs/MOD_CREATOR_GUIDE.md).
 
-## 🗂️ Repository layout
+## Repository layout
 
 | Area | Purpose |
 | --- | --- |
@@ -301,7 +310,7 @@ The detailed workflow is in [Mod creator guide](docs/MOD_CREATOR_GUIDE.md).
 | `UMML.py`, `UMML_core.py`, `umml_autodetect/` | original UMML compatibility layer and reusable upstream-derived behavior |
 | `umml_runtime/`, `runtime_bridge/` | optional experimental runtime protocol, kept outside ordinary mod deployment |
 
-## 💻 Development
+## Development
 
 ```bash
 python3 -m venv .venv
@@ -321,7 +330,7 @@ layers and the order to read the modules.
 Windows contributors can use the equivalent PowerShell virtual-environment activation and run the
 same Python checks. Native Windows packaging is validated in its own workflow.
 
-## 🤝 Contributing and testing
+## Contributing and testing
 
 Read [Contributing](CONTRIBUTING.md) and [Testing and feedback](docs/TESTING_AND_FEEDBACK.md).
 
@@ -330,7 +339,7 @@ Read [Contributing](CONTRIBUTING.md) and [Testing and feedback](docs/TESTING_AND
 > downloaded mods without redistribution permission, credentials, generated packages, or unreviewed
 > support reports.
 
-## ⚖️ Lineage and legal status
+## Lineage and legal status
 
 Uma Mod Manager is forked from and preserves the work of **UMML / UmaMusume Mod Loader** and its contributors. The existing MIT license and copyright notice remain intact. New project contributions are made under the same repository license unless stated otherwise.
 
