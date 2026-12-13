@@ -296,6 +296,12 @@ as an alternative. Both assets and their SHA-256 lines are published by
 6. ~~UI~~ — wired to the core (see above).
 7. Migration of the Python library, packaging, and an `umml-mcp` adapter (the
    bridge already speaks `{id, cmd, args}` → JSON, which is the protocol's shape).
+8. **Release cadence: accumulate, do not tag per commit.** Decided on 2026-12-13. At that
+   point `main` carried exactly one unreleased application change — the `status` verb in
+   `bin/umml.rs` — with everything else since `rust-v0.2.2` being documentation and the
+   narration pipeline, so a `0.2.3` for a single command was not worth a release.
+   `Cargo.toml` and the README keep naming the *released* version, and `scripts/docs_audit.py`
+   enforces that they agree. Bump both together when the tag is cut, not before.
 
 ## Traps already paid for
 
