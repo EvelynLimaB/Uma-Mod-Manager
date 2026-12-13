@@ -105,6 +105,18 @@
       <div class="row">
         <input class="search" id="discover-query" placeholder="Search the Global catalogue">
         <button class="button" id="discover-search">Search</button>
+        <select id="discover-sort" title="Order">
+          <option value="updated">Recently updated</option>
+          <option value="newest">Newest</option>
+          <option value="popular">Most liked</option>
+        </select>
+        <select id="discover-category" title="Category">
+          <option value="">All categories</option>
+        </select>
+        <label class="toggle" title="Show entries the catalogue marks as having content ratings">
+          <input type="checkbox" id="discover-nsfw">
+          <span>NSFW</span>
+        </label>
         <button class="button" id="discover-refresh">Refresh</button>
         <button class="button" id="discover-prev" disabled>‹ Previous</button>
         <span class="note" id="discover-page">page 1</span>

@@ -14,6 +14,7 @@ Legend: **yes** · `write` = the MCP tool is hidden and refused without
 | enable / disable a mod | checkbox | `enable`, `disable` | `enable` (write) |
 | create a profile | New profile | `profile create` | `create_profile` (write) |
 | search the catalogue | Discover | `discover [query]` | `search` |
+| see covers and hide NSFW | Discover: cover, NSFW toggle (off by default), category filter, sort | gap: names only | gap: names only |
 | page through the catalogue | gap: page 1 only | `--page`, `--limit` | `page`, `perPage` |
 | list a submission's files | file picker in the card | `files <id>` | `files` |
 | install from the catalogue | Install | `install <id> [file]` | `install` (write) |

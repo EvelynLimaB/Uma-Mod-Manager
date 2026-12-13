@@ -1354,6 +1354,34 @@ pub fn inspect(manager: &Path, path: &Path) -> Result<Value, UiError> {
     }))
 }
 
+/// Download a cover image once into the manager cache and return its file name.
+///
+/// The window requests `umml://localhost/thumbs/<name>`, so the page never talks to
+/// the internet: only the Rust side does, and only to the image host.
+pub fn cache_thumbnail(manager: &Path, url: &str) -> Result<String, UiError> {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update(url.as_bytes());
+    let name = hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+
+    let directory = manager.join("cache").join("thumbs");
+    let path = directory.join(&name);
+    if !path.is_file() {
+        let bytes = crate::provider::thumbnail(url, 3 * 1024 * 1024).map_err(UiError::Invalid)?;
+        if bytes.is_empty() {
+            return Err(UiError::Invalid("the image came back empty".to_string()));
+        }
+        atomic_write(&path, &bytes)?;
+    }
+    Ok(name)
+}
+
 /// Everything known about one mod, as data so every surface can render it.
 pub fn info(manager: &Path, mod_id: &str) -> Result<Value, UiError> {
     let records = claims::load_records(manager)?;

@@ -82,6 +82,13 @@ pub fn handle(manager: &Path, body: &str) -> String {
                 Err(error) => json!({"id": id, "ok": false, "error": error}).to_string(),
             }
         }
+        "thumb" => {
+            let url = text_arg(&args, "url");
+            if url.is_empty() {
+                return json!({"id": id, "ok": false, "error": "thumb needs a url"}).to_string();
+            }
+            reply(id, ui_api::cache_thumbnail(manager, url))
+        }
         "plan" => reply(
             id,
             ui_api::plan(

@@ -24,6 +24,11 @@ let state = {
   search: "",
   selectedId: null,
   discoverPage: 1,
+  discoverEntries: [],
+  discoverFull: false,
+  showNsfw: false,
+  category: "",
+  thumbs: {},
 };
 
 const pending = new Map();
@@ -74,8 +79,9 @@ window.__ummlReply = (payload) => {
 // ---------------------------------------------------------------------------
 if (new URLSearchParams(location.search).has("mock")) {
   const entries = [
-    { id: 638345, name: "dad rudolf glasses on", author: "tatara_hisoka", downloads: 0, category: "Skins" },
-    { id: 697659, name: "Sukumizu Bikini Bottom Style", author: "Shibiko", downloads: 0, category: "Skins" },
+    { id: 638345, name: "dad rudolf glasses on", author: "tatara_hisoka", downloads: 0, category: "Skins", nsfw: false, thumbnail: "https://images.gamebanana.com/img/ss/mods/dad.jpg" },
+    { id: 697659, name: "Sukumizu Bikini Bottom Style", author: "Shibiko", downloads: 0, category: "Skins", nsfw: false, thumbnail: "https://images.gamebanana.com/img/ss/mods/suku.jpg" },
+    { id: 700001, name: "sensitive bath scene", author: "someone", downloads: 0, category: "UI", nsfw: true, thumbnail: "https://images.gamebanana.com/img/ss/mods/r18.jpg" },
   ];
   const mockFiles = {
     638345: [{ id: 1576962, name: "dad_rudolf.zip", size: 10485760, url: "" }],
@@ -136,10 +142,18 @@ if (new URLSearchParams(location.search).has("mock")) {
                   author: "test",
                   downloads: 0,
                   category: "Skins",
+                  nsfw: false,
+                  thumbnail: null,
                 })),
               ];
       } else if (request.cmd === "prepare") {
         data = { id: request.args.id, targets: ["a", "b"], unmapped: [], not_bundles: [] };
+      } else if (request.cmd === "thumb") {
+        const svg =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">' +
+          '<rect width="320" height="180" fill="#1b2733"/>' +
+          '<text x="18" y="104" fill="#3ee08f" font-family="sans-serif" font-size="22">cover</text></svg>';
+        data = { name: null, dataUrl: "data:image/svg+xml;utf8," + encodeURIComponent(svg) };
       } else if (request.cmd === "install") {
         state.mods.push({ id: "dad-rudolf", name: "dad rudolf glasses on", version: "0", source: "gamebanana", state: "ready", enabled: true, bytes: 31457280, submission: request.args.id });
         data = { id: "dad-rudolf", version: "0", targets: 4, unmapped: 0 };
@@ -655,21 +669,69 @@ document.getElementById("clean").addEventListener("click", async () => {
 async function loadDiscover() {
   const list = document.getElementById("discover-list");
   const query = document.getElementById("discover-query").value;
+  const sort = document.getElementById("discover-sort").value;
   list.textContent = "loading…";
   const perPage = 24;
-  const response = await call("discover", { page: state.discoverPage, perPage, query });
+  const response = await call("discover", {
+    page: state.discoverPage,
+    perPage,
+    query,
+    sort,
+  });
   if (!response || !response.ok) {
     list.textContent = response ? `failed: ${response.error}` : "no bridge";
     return;
   }
   const entries = response.data || [];
-  list.innerHTML = "";
+  state.discoverEntries = entries;
+  state.discoverFull = entries.length >= perPage;
+  fillCategories(entries);
+  renderDiscover();
   document.getElementById("discover-page").textContent = `page ${state.discoverPage}`;
   document.getElementById("discover-prev").disabled = state.discoverPage <= 1;
-  document.getElementById("discover-next").disabled = entries.length < perPage;
+  document.getElementById("discover-next").disabled = !state.discoverFull;
+}
+
+// The category list comes from what the page actually returned, so it never offers
+// an empty filter.
+function fillCategories(entries) {
+  const select = document.getElementById("discover-category");
+  const current = state.category || "";
+  const categories = [...new Set(entries.map((entry) => entry.category).filter(Boolean))].sort();
+  select.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "All categories";
+  select.appendChild(all);
+  for (const category of categories) {
+    const option = document.createElement("option");
+    option.value = category;
+    option.textContent = category;
+    select.appendChild(option);
+  }
+  select.value = categories.includes(current) ? current : "";
+  state.category = select.value;
+}
+
+function visibleEntries() {
+  return (state.discoverEntries || []).filter((entry) => {
+    if (!state.showNsfw && entry.nsfw) return false;
+    if (state.category && entry.category !== state.category) return false;
+    return true;
+  });
+}
+
+function renderDiscover() {
+  const list = document.getElementById("discover-list");
+  list.innerHTML = "";
+  const entries = visibleEntries();
   if (!entries.length) {
-    list.textContent =
-      state.discoverPage > 1 ? "nothing on this page" : "nothing found";
+    const hasHidden = (state.discoverEntries || []).length > 0;
+    list.textContent = hasHidden
+      ? "everything on this page is hidden by the filters"
+      : state.discoverPage > 1
+        ? "nothing on this page"
+        : "nothing found";
     return;
   }
   for (const entry of entries) {
@@ -678,6 +740,9 @@ async function loadDiscover() {
     card.dataset.id = entry.id;
     const installed = state.mods.find((mod) => mod.submission === entry.id);
     card.innerHTML = `
+      <div class="cover" data-cover="${entry.id}">
+        ${entry.nsfw ? '<span class="badge warn" title="the catalogue marks this entry as having content ratings">18+</span>' : ""}
+      </div>
       <h3>${escapeHtml(entry.name)}</h3>
       <p class="meta">${escapeHtml(entry.author)} · ${escapeHtml(entry.category)}</p>
       <p class="meta">${entry.downloads > 0 ? `${entry.downloads} downloads` : "downloads not hydrated"} · id ${entry.id}</p>
@@ -689,7 +754,28 @@ async function loadDiscover() {
         }
       </div>`;
     list.appendChild(card);
+    loadThumb(entry, card);
   }
+}
+
+// The page never loads a remote image: Rust downloads and caches it, then the
+// custom protocol serves it from disk.
+async function loadThumb(entry, card) {
+  if (!entry.thumbnail) return;
+  const cover = card.querySelector(".cover");
+  if (!cover) return;
+  const cached = state.thumbs[entry.id];
+  if (cached) {
+    cover.style.backgroundImage = `url("${cached}")`;
+    return;
+  }
+  const response = await call("thumb", { url: entry.thumbnail });
+  if (!response || !response.ok) return;
+  const source = response.data.dataUrl || (response.data.name ? `umml://localhost/thumbs/${response.data.name}` : "");
+  if (!source) return;
+  state.thumbs[entry.id] = source;
+  cover.style.backgroundImage = `url("${source}")`;
+  cover.classList.add("loaded");
 }
 
 document.getElementById("discover-search").addEventListener("click", () => {
@@ -697,6 +783,19 @@ document.getElementById("discover-search").addEventListener("click", () => {
   loadDiscover();
 });
 document.getElementById("discover-refresh").addEventListener("click", loadDiscover);
+document.getElementById("discover-sort").addEventListener("change", () => {
+  state.discoverPage = 1;
+  loadDiscover();
+});
+document.getElementById("discover-category").addEventListener("change", (event) => {
+  state.category = event.target.value;
+  renderDiscover();
+});
+document.getElementById("discover-nsfw").addEventListener("change", (event) => {
+  state.showNsfw = event.target.checked;
+  call("settings_set", { nsfw: state.showNsfw });
+  renderDiscover();
+});
 document.getElementById("discover-next").addEventListener("click", () => {
   state.discoverPage += 1;
   loadDiscover();
@@ -806,6 +905,9 @@ async function loadSettings() {
     document.documentElement.dataset.theme = settings.theme;
     document.getElementById("theme-select").value = settings.theme;
   }
+  // NSFW is off unless the user turned it on; the setting is the source of truth.
+  state.showNsfw = Boolean(settings.nsfw);
+  document.getElementById("discover-nsfw").checked = state.showNsfw;
   if (settings.manager) document.getElementById("manager-path").value = settings.manager;
 }
 

@@ -23,6 +23,11 @@ pub struct CatalogEntry {
     pub author: String,
     pub downloads: i64,
     pub category: String,
+    /// Cover image, downloaded and cached by the manager — the window never loads
+    /// remote content itself.
+    pub thumbnail: Option<String>,
+    /// GameBanana's `_bHasContentRatings`; a proxy for NSFW, not a guarantee.
+    pub nsfw: bool,
 }
 
 /// Parse a `Mod/Index` response. Separated from the request so it can be tested
@@ -57,6 +62,19 @@ pub fn parse_catalog(body: &str) -> Result<Vec<CatalogEntry>, String> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
+            thumbnail: item
+                .pointer("/_aPreviewMedia/_aImages/0")
+                .and_then(|image| {
+                    let base = image.get("_sBaseUrl").and_then(Value::as_str)?;
+                    let file = image.get("_sFile").and_then(Value::as_str)?;
+                    Some(format!("{base}/{file}"))
+                }),
+            // GameBanana's own "this has content ratings" flag. It is a proxy: the
+            // manager cannot inspect the image, and the uploader decides the flag.
+            nsfw: item
+                .get("_bHasContentRatings")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
         .collect())
 }
@@ -234,6 +252,28 @@ pub fn fetch_keys() -> Result<Option<String>, String> {
     Ok(parse_keys(&body))
 }
 
+/// Download a cover image, bounded. Only the image host is allowed: the URL comes
+/// from catalogue data, and a forged entry must not turn the manager into a proxy
+/// for another host.
+pub fn thumbnail(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    if !url.starts_with("https://images.gamebanana.com/") {
+        return Err(format!("refusing to fetch an image from {url}"));
+    }
+    let mut response = client()
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    response
+        .body_mut()
+        .as_reader()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
 /// Percent-encode a query string; only what the provider needs.
 fn encode(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
@@ -294,6 +334,60 @@ mod tests {
         assert!(url.contains("_sModelName=Mod"), "{url}");
         assert!(url.contains("_idGameRow=22548"), "{url}");
         assert!(url.contains("_nPage=2"), "{url}");
+    }
+
+    #[test]
+    fn reads_covers_and_content_flags() {
+        let body = r#"{"_aRecords":[{
+            "_idRow": 1,
+            "_sName": "a",
+            "_aPreviewMedia": {"_aImages": [{
+                "_sBaseUrl": "https://images.gamebanana.com/img/ss/mods",
+                "_sFile": "abc.jpg"
+            }]},
+            "_bHasContentRatings": true
+        }]}"#;
+        let entries = parse_catalog(body).expect("parse");
+        assert_eq!(
+            entries[0].thumbnail.as_deref(),
+            Some("https://images.gamebanana.com/img/ss/mods/abc.jpg")
+        );
+        assert!(entries[0].nsfw, "content ratings must surface as nsfw");
+    }
+
+    #[test]
+    fn refuses_to_fetch_an_image_from_another_host() {
+        // The URL comes from catalogue data; a forged entry must not turn the
+        // manager into a proxy for another host. No network call is made.
+        assert!(thumbnail("http://images.gamebanana.com/x.jpg", 1024).is_err());
+        assert!(thumbnail("https://evil.example/x.jpg", 1024).is_err());
+        assert!(thumbnail("file:///C:/Windows/win.ini", 1024).is_err());
+    }
+
+    #[test]
+    #[ignore = "hits the network on purpose; run with --ignored"]
+    fn downloads_and_caches_a_real_cover() {
+        let url = "https://images.gamebanana.com/img/ss/mods/6936e8903f83e.jpg";
+        let bytes = thumbnail(url, 3 * 1024 * 1024).expect("download the cover");
+        assert!(
+            bytes.len() > 1000,
+            "suspiciously small image: {}",
+            bytes.len()
+        );
+
+        let manager = std::env::temp_dir().join(format!("umml-thumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&manager);
+        std::fs::create_dir_all(&manager).expect("manager");
+        let name = crate::ui_api::cache_thumbnail(&manager, url).expect("cache");
+        assert_eq!(name.len(), 16, "the cache name is a short hash");
+        let cached = manager.join("cache").join("thumbs").join(&name);
+        let on_disk = std::fs::read(&cached).expect("cached file");
+        assert_eq!(
+            on_disk.len(),
+            bytes.len(),
+            "the second call must hit the cache"
+        );
+        let _ = std::fs::remove_dir_all(&manager);
     }
 
     #[test]

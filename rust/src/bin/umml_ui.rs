@@ -57,6 +57,21 @@ fn log_line(manager: &Path, request: &str, response: &str) {
     let _ = writeln!(file, "{stamp} {command} -> {outcome}");
 }
 
+/// Content type from the bytes, because the cache keeps no extension.
+fn image_type(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else if bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "application/octet-stream"
+    }
+}
+
 fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or_default() {
         "html" => "text/html; charset=utf-8",
@@ -142,6 +157,7 @@ The window is the graphical interface. For the command line, run `umml help`."
         .build(&event_loop)
         .expect("window");
 
+    let thumbs = manager.join("cache").join("thumbs");
     let webview = WebViewBuilder::new()
         .with_custom_protocol("umml".into(), move |_id, request| {
             let path = request.uri().path().trim_start_matches('/').to_string();
@@ -150,6 +166,22 @@ The window is the graphical interface. For the command line, run `umml help`."
             } else {
                 path
             };
+
+            // Cover images the manager downloaded: cached, confined, no remote URL
+            // ever reaches the page.
+            if let Some(name) = path.strip_prefix("thumbs/") {
+                if name.is_empty()
+                    || name.contains('/')
+                    || name.contains('\\')
+                    || name.contains("..")
+                {
+                    return respond(404, "text/plain", b"not found".to_vec());
+                }
+                return match fs::read(thumbs.join(name)) {
+                    Ok(bytes) => respond(200, image_type(&bytes), bytes),
+                    Err(_) => respond(404, "text/plain", b"not found".to_vec()),
+                };
+            }
 
             if let Some(served) = &served {
                 let candidate = served.join(&path);

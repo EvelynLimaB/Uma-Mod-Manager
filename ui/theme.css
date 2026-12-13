@@ -264,6 +264,20 @@ summary:focus-visible {
 .card .card-actions { margin-top: auto; display: flex; gap: 8px; }
 .card .button { padding: 6px 10px; font-size: 12px; }
 
+.card .cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background-color: var(--panel-alt);
+  background-size: cover;
+  background-position: center;
+}
+.card .cover .badge { position: absolute; top: 6px; right: 6px; background: var(--panel); }
+
+.toggle { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.toggle input { min-width: 0; width: 16px; height: 16px; cursor: pointer; }
+
 @media (max-width: 900px) {
   .split { grid-template-columns: 1fr; }
   .grid { grid-template-columns: 1fr; }
