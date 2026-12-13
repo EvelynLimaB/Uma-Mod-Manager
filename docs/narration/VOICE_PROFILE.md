@@ -134,6 +134,25 @@ unrelated library by another author — the dependency is `resemble-perth` from
 `'NoneType' object is not callable`. And installing one package over another while a process is
 importing it produces confusing tracebacks; the fix is to stop the process, then install.
 
+### Voice conversion: the last route, also closed
+
+The remaining idea was to keep the real laugh's timing and replace only the timbre: take a laugh
+from someone else, convert it to her voice. Voice conversion is documented to preserve timing and F0
+and change only the speaker, and SynParaSpeech (ICASSP 2026) applies exactly that to laughter, sighs
+and coughs. Two engines were tried.
+
+| engine | setup | result |
+|---|---|---|
+| **kNN-VC** (MIT) | 16 kHz input, VAD off, matching set built from 15 s of her speech | ran in 0.5 s and **preserved the duration to a hundredth** — and sounded like garbage: WavLM encodes phonemes, laughter has none, so the model rebuilt speech out of breath |
+| **Seed-VC** (GPL-3.0) | `--f0-condition False --auto-f0-adjust False --diffusion-steps 25` | **50 minutes on CPU for 1.4 s and no output at all**. The published CPU benchmark (30-40 min per 10 s) was optimistic for a Ryzen 5 3500X |
+
+That closes the search. Laughter can be cut, not generated, and not converted on this hardware.
+
+The kNN-VC failure is worth remembering as a category: the model did what it was trained to do —
+timing preserved perfectly, content destroyed — and the perfect timing is what made the failure look
+like success until it was listened to.
+
+
 
 The real laugh from the source recording is co-articulated with a word, so it cannot be spliced in
 cleanly. A scan of the full 14-minute recording for laugh-like regions (voiced plus 3.5-9 Hz
