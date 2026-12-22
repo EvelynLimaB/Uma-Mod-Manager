@@ -7,6 +7,11 @@
 //! Commands run on a worker thread and come back as an event, so a download never
 //! freezes the window.
 
+// The window is a GUI program. Without this the binary is linked as a console
+// application and Windows opens a black cmd window beside the app on every launch.
+// Debug builds keep the console: that is where diagnostics go while developing.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 
 #[cfg(windows)]
 mod window {
@@ -29,6 +34,16 @@ mod window {
         Import(PathBuf),
         /// A page notification (no pending promise behind it).
         Notify(String),
+    }
+
+    /// Writes a diagnostic line to stderr, if there is a stderr to write to.
+    ///
+    /// A GUI-subsystem process started from Explorer has none. `eprintln!` panics when
+    /// the write fails, and a panic in the IPC thread would drop the reply the page is
+    /// waiting for. So this ignores the error on purpose.
+    fn note(line: std::fmt::Arguments<'_>) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "{line}");
     }
 
     /// The window icon: the PNG in `assets/icon.png`, decoded to RGBA by `build.rs`.
@@ -194,13 +209,13 @@ mod window {
                     }
                     let read = fs::read(thumbs.join(name));
                     if std::env::var_os("UMML_UI_TRACE").is_some() {
-                        eprintln!(
+                        note(format_args!(
                             "ui thumbs/{name} -> {}",
                             match &read {
                                 Ok(bytes) => format!("200 ({} bytes)", bytes.len()),
                                 Err(error) => error.to_string(),
                             }
-                        );
+                        ));
                     }
                     return match read {
                         Ok(bytes) => respond(200, image_type(&bytes), bytes),
@@ -258,7 +273,7 @@ mod window {
                         let response = ui_bridge::handle(Path::new(&manager), &body);
                         let command = body.chars().take(80).collect::<String>();
                         let failed = response.contains("\"ok\":false");
-                        eprintln!(
+                        note(format_args!(
                             "ipc {}{}",
                             command,
                             if failed {
@@ -266,7 +281,7 @@ mod window {
                             } else {
                                 " -> ok".to_string()
                             }
-                        );
+                        ));
                         // A window app has nowhere to print: leave a file the user can
                         // read when something looks broken.
                         log_line(Path::new(&manager), &body, &response);
