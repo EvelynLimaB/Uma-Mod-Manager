@@ -81,7 +81,7 @@ zip has the same binaries beside `Run.cmd`.
 
 - **Rust engine `0.2.7`** — the version to install.
   Installed and started on a clean Windows (Windows Sandbox, no Visual C++ redistributable),
-  C runtime linked statically, **170 tests**, clippy clean on Windows and Linux.
+  C runtime linked statically, **175 tests**, clippy clean on Windows and Linux.
   Unsigned, so SmartScreen may warn on first run.
 - **Python manager `0.2.0~alpha22`** — frozen reference. Windows portable, Debian and AppImage
   packages are produced from that same source and validated independently. Keep the previous
