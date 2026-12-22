@@ -353,6 +353,9 @@ as an alternative. Both assets and their SHA-256 lines are published by
    **And by `rust-v0.2.5`**: with no console of its own, each `tasklist` spawned by the
    5-second status poll got its own console window; child processes now run with
    `CREATE_NO_WINDOW` (`safety::quiet_command`).
+   **And by `rust-v0.2.6`**: UABE Mod Installer packages (EMIP) are accepted as mods, and
+   four auto-detection fixes landed (duplicate Steam roots, case-sensitive `installdir`,
+   recorded `game_path` losing to detection, stale `meta_path` after the game moves).
 
 ## Traps already paid for
 

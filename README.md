@@ -31,7 +31,7 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 ## Install (Windows, Global)
 
 1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v)
-   and take `umml-<version>-windows-x64-setup.exe` — currently **`0.2.5`**.
+   and take `umml-<version>-windows-x64-setup.exe` — currently **`0.2.6`**.
 2. Run it. It installs for the current user only (*no administrator prompt*) and adds a Start Menu
    entry; a desktop shortcut is optional.
 3. Verify the download first if you like:
@@ -46,7 +46,7 @@ No user should need to manually prepare or re-prepare a mod. That is internal pl
 > redistributable, because the C runtime is linked statically.
 
 The installer does not touch `PATH`, so the command line lives inside the program folder:
-`"%LOCALAPPDATA%\Programs\Uma Mod Manager\umml.exe" --version` prints `umml 0.2.5`. The portable
+`"%LOCALAPPDATA%\Programs\Uma Mod Manager\umml.exe" --version` prints `umml 0.2.6`. The portable
 zip has the same binaries beside `Run.cmd`.
 
 > [!WARNING]
@@ -79,7 +79,7 @@ zip has the same binaries beside `Run.cmd`.
 
 ## Status
 
-- **Rust engine `0.2.5`** — the version to install.
+- **Rust engine `0.2.6`** — the version to install.
   Installed and started on a clean Windows (Windows Sandbox, no Visual C++ redistributable),
   C runtime linked statically, **170 tests**, clippy clean on Windows and Linux.
   Unsigned, so SmartScreen may warn on first run.
@@ -94,7 +94,7 @@ zip has the same binaries beside `Run.cmd`.
 
 | | what it is | state |
 |---|---|---|
-| [`rust/`](rust/README.md) | the engine under development: CLI, native window, MCP server, 170 automated tests | **`0.2.5`** — the build to install. Windows x64, Global |
+| [`rust/`](rust/README.md) | the engine under development: CLI, native window, MCP server, 170 automated tests | **`0.2.6`** — the build to install. Windows x64, Global |
 | the Python manager at the root | the original manager, kept as the **behavioural oracle** | frozen at `0.2.0~alpha22` |
 
 The Python build is not abandoned. It is the reference that decides what the Rust build must do in
