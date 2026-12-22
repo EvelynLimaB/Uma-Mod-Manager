@@ -78,6 +78,25 @@ fn inspect(game: &Path, source: &str) -> Option<Installation> {
     })
 }
 
+/// Case- and separator-insensitive key, so the same folder written two ways
+/// (`c:/program files (x86)/steam` from the registry, `C:\Program Files (x86)\Steam`
+/// from the environment) is recognised as one folder.
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+/// Drop folders already seen under any spelling.
+fn unique_folders(folders: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    folders
+        .into_iter()
+        .filter(|folder| seen.insert(path_key(folder)))
+        .collect()
+}
+
 /// Steam roots, from the registry when it answers, then the default folders.
 fn steam_roots() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -92,8 +111,7 @@ fn steam_roots() -> Vec<PathBuf> {
     }
 
     roots.retain(|root| root.join("steamapps").is_dir());
-    roots.dedup();
-    roots
+    unique_folders(roots)
 }
 
 /// `HKCU\Software\Valve\Steam\SteamPath`, read through `reg query`.
@@ -148,7 +166,7 @@ fn steam_libraries(root: &Path) -> Vec<PathBuf> {
     }
     libraries.dedup();
     libraries.retain(|library| library.join("steamapps").is_dir());
-    libraries
+    unique_folders(libraries)
 }
 
 /// Places a manual install commonly ends up in.
@@ -198,6 +216,9 @@ pub fn steam_app_id(game: &Path) -> Option<String> {
 }
 
 /// Whether a manifest declares `folder` as its install directory.
+///
+/// Windows paths are case-insensitive; a folder renamed to different case must still
+/// match the manifest, or Steam launch silently falls back to running the exe directly.
 fn installdir_matches(manifest: &str, folder: &str) -> bool {
     manifest.lines().any(|line| {
         line.trim_start().starts_with("\"installdir\"")
@@ -206,7 +227,7 @@ fn installdir_matches(manifest: &str, folder: &str) -> bool {
                 .map(str::trim)
                 .rev()
                 .find(|part| !part.is_empty())
-                == Some(folder)
+                .is_some_and(|part| part.eq_ignore_ascii_case(folder))
     })
 }
 
@@ -250,6 +271,26 @@ mod tests {
         assert!(installdir_matches(text, "UmamusumePrettyDerby"));
         assert!(!installdir_matches(text, "Umamusume"));
         assert!(!installdir_matches("", "UmamusumePrettyDerby"));
+    }
+
+    #[test]
+    fn matches_installdir_regardless_of_case() {
+        // Windows paths are case-insensitive; a folder whose case differs from the
+        // manifest must still resolve to the Steam app id.
+        let text = "\"installdir\"\t\t\"UmamusumePrettyDerby\"\n";
+        assert!(installdir_matches(text, "umamusumeprettyderby"));
+        assert!(installdir_matches(
+            "\"installdir\"\t\t\"umamusumeprettyderby\"\n",
+            "UmamusumePrettyDerby"
+        ));
+    }
+
+    #[test]
+    fn the_same_folder_written_two_ways_is_one_root() {
+        let registry = PathBuf::from("c:/program files (x86)/steam");
+        let environment = PathBuf::from(r"C:\Program Files (x86)\Steam");
+        let unique = unique_folders(vec![registry, environment, PathBuf::from(r"D:\SteamLibrary")]);
+        assert_eq!(unique.len(), 2, "{unique:?}");
     }
 
     #[test]

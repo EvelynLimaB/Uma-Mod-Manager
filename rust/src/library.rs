@@ -229,13 +229,18 @@ fn prepare_emip(
     Ok(())
 }
 
-/// The game root derived from `dat_path`: `<root>/<Game>_Data/Persistent/dat`.
+/// The game root: recorded `dat_path` first, then an automatic search.
 fn game_root(manager: &Path) -> Option<PathBuf> {
-    let text = fs::read_to_string(manager.join("settings.json")).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    let dat = value.get("dat_path")?.as_str()?;
-    let dat = Path::new(dat);
-    Some(dat.parent()?.parent()?.parent()?.to_path_buf())
+    let recorded = fs::read_to_string(manager.join("settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("dat_path")?.as_str().map(str::to_string))
+        .and_then(|dat| {
+            let dat = PathBuf::from(dat);
+            let root = dat.parent()?.parent()?.parent()?.to_path_buf();
+            root.is_dir().then_some(root)
+        });
+    recorded.or_else(|| crate::install_detect::find().map(|found| found.game))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

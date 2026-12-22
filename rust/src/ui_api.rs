@@ -186,10 +186,26 @@ pub fn library_summary(manager: &Path, requested: Option<&str>) -> Result<Librar
         active_targets,
         // A recorded path is as good as a fresh detection: asking the user to
         // "find the game" after `detect` already recorded it reads as a bug.
-        game_found: crate::install_detect::find().is_some() || recorded_dat_path(manager),
+        // Recorded first: the check is a stat, while `find` spawns `reg` and walks
+        // the Steam libraries, and this runs on every UI refresh.
+        game_found: recorded_dat_path(manager) || crate::install_detect::find().is_some(),
         cache_bytes: cache_bytes(manager),
         manager: manager.to_string_lossy().into_owned(),
     })
+}
+
+/// Whether `path` is inside `folder`, ignoring case and separator style.
+fn starts_with_ignore_case(path: &Path, folder: &Path) -> bool {
+    let key = |value: &Path| {
+        value
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase()
+    };
+    let path = key(path);
+    let folder = key(folder);
+    let folder = folder.trim_end_matches('\\');
+    path == folder || path.starts_with(&format!("{folder}\\"))
 }
 
 /// Whether settings already points at an existing asset archive.
@@ -272,11 +288,12 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
     })
 }
 
-/// The game folder: detected, recorded, or derived from the asset path.
+/// The game folder: recorded, then detected, then derived from the asset path.
+///
+/// Settings first: a path the user chose is a decision, and an automatic guess must
+/// not override it. `detect` writes the same fields, so on a detected install the two
+/// agree anyway.
 fn game_root(manager: &Path) -> Option<PathBuf> {
-    if let Some(found) = crate::install_detect::find() {
-        return Some(found.game);
-    }
     let settings = settings_get(manager).ok()?;
     if let Some(path) = settings.get("game_path").and_then(Value::as_str) {
         let path = PathBuf::from(path);
@@ -284,13 +301,20 @@ fn game_root(manager: &Path) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let dat = settings.get("dat_path").and_then(Value::as_str)?;
-    // `<game>/UmamusumePrettyDerby_Data/Persistent/dat`
-    Path::new(dat)
-        .parent()?
-        .parent()?
-        .parent()
-        .map(Path::to_path_buf)
+    if let Some(dat) = settings.get("dat_path").and_then(Value::as_str) {
+        // `<game>/UmamusumePrettyDerby_Data/Persistent/dat`
+        let derived = Path::new(dat)
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        if let Some(derived) = derived {
+            if derived.is_dir() {
+                return Some(derived);
+            }
+        }
+    }
+    crate::install_detect::find().map(|found| found.game)
 }
 
 /// Prefer the game's own executable; reject the uninstaller.
@@ -709,7 +733,13 @@ pub fn detect(manager: &Path) -> Result<DetectReport, UiError> {
     let meta_path = found.meta.to_string_lossy().into_owned();
 
     let mut patch = json!({ "dat_path": dat_path, "game_path": game_path });
-    if !Path::new(recorded_meta).is_file() {
+    // Keep a recorded metadata path (often the decrypted copy) only when it belongs to
+    // the installation just found. After the game moves to another library the old file
+    // can still exist and would point at the old install. Compared case-insensitively:
+    // Windows paths are.
+    let recorded_is_here = Path::new(recorded_meta).is_file()
+        && starts_with_ignore_case(Path::new(recorded_meta), &found.persistent);
+    if !recorded_is_here {
         patch["meta_path"] = json!(meta_path);
     }
     settings_set(manager, &patch)?;
@@ -2240,5 +2270,36 @@ mod tests {
         let settings = settings_get(&layout.root).expect("get");
         assert_eq!(settings["dat_path"], json!("D:/dat"));
         assert_eq!(settings["meta_key"], json!("abc"));
+    }
+
+    #[test]
+    fn recorded_game_path_wins_over_detection() {
+        // A path the user set must not be overridden by an automatic guess, even when
+        // detection would find something else on this machine.
+        let layout = Layout::new("game-root");
+        let game = layout.root.join("CustomGame");
+        fs::create_dir_all(&game).expect("game dir");
+        settings_set(&layout.root, &json!({"game_path": game.to_string_lossy()})).expect("set");
+        assert_eq!(game_root(&layout.root), Some(game));
+    }
+
+    #[test]
+    fn metadata_inside_check_ignores_case_and_separators() {
+        assert!(starts_with_ignore_case(
+            Path::new(r"d:\steamlibrary\game\Persistent\meta_decrypted.db"),
+            Path::new(r"D:\SteamLibrary\game\Persistent")
+        ));
+        assert!(starts_with_ignore_case(
+            Path::new("D:/SteamLibrary/game/Persistent/meta"),
+            Path::new(r"d:\steamlibrary\game\persistent")
+        ));
+        assert!(!starts_with_ignore_case(
+            Path::new(r"E:\other\Persistent\meta"),
+            Path::new(r"D:\SteamLibrary\game\Persistent")
+        ));
+        assert!(!starts_with_ignore_case(
+            Path::new(r"D:\SteamLibrary\game\PersistentX\meta"),
+            Path::new(r"D:\SteamLibrary\game\Persistent")
+        ));
     }
 }
