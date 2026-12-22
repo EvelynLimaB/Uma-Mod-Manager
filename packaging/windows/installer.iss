@@ -31,6 +31,8 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\umml_ui.exe
+; The setup executable and the Add/Remove Programs entry use the same icon as the app.
+SetupIconFile=umml.ico
 ; The build is unsigned; the README inside the folder explains what Windows may do.
 
 [Tasks]

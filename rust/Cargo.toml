@@ -31,3 +31,11 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 [build-dependencies]
 cc = "1"
 sqlite3mc-src = "207"
+# Decodes assets/icon.png at build time into raw RGBA for the window icon. Build-time
+# only: the runtime needs no PNG decoder.
+png = "0.17"
+
+[target.'cfg(windows)'.build-dependencies]
+# Embeds assets/icon.ico as the Win32 resource, so Explorer, the taskbar and shortcuts
+# show the app icon. Uses rc.exe from the MSVC toolchain already required to link.
+winres = "0.1"

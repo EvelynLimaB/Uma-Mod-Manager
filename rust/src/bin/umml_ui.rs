@@ -31,6 +31,17 @@ mod window {
         Notify(String),
     }
 
+    /// The window icon: the PNG in `assets/icon.png`, decoded to RGBA by `build.rs`.
+    ///
+    /// The executable also carries the `.ico` as a Win32 resource, which is what Explorer
+    /// and shortcuts read. This is for the running window: title bar and taskbar.
+    fn window_icon() -> Option<tao::window::Icon> {
+        let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba"));
+        let width: u32 = env!("ICON_WIDTH").parse().ok()?;
+        let height: u32 = env!("ICON_HEIGHT").parse().ok()?;
+        tao::window::Icon::from_rgba(rgba.to_vec(), width, height).ok()
+    }
+
     /// Append one command and its outcome where a user can read them.
     ///
     /// The window has no console, so an error that is only on stderr is an error
@@ -157,6 +168,7 @@ mod window {
         let window = WindowBuilder::new()
             .with_title("Uma Mod Manager")
             .with_inner_size(LogicalSize::new(1100.0, 720.0))
+            .with_window_icon(window_icon())
             .build(&event_loop)
             .expect("window");
 
