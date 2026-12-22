@@ -304,6 +304,9 @@ as an alternative. Both assets and their SHA-256 lines are published by
    enforces that they agree. Bump both together when the tag is cut, not before.
    **Cut on 2026-12-22 as `rust-v0.2.3`** once the icon landed: the release carries the
    `status` verb and the icon in window, executable and installer, nothing else.
+   **Followed the same day by `rust-v0.2.4`**, for two defects that were visible on screen:
+   the console window opening beside the app (the binary was linked as a console
+   application) and the status pills stretching to the height of the Play button.
 
 ## Traps already paid for
 
