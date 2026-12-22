@@ -6,8 +6,9 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
@@ -144,6 +145,18 @@ fn client() -> Agent {
     config.into()
 }
 
+/// File downloads get their own client: the global 20 s deadline fits JSON calls
+/// but kills a slow download that is still making progress.
+fn download_client() -> Agent {
+    let config = Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
+        .tls_config(tls())
+        .build();
+    config.into()
+}
+
 #[cfg(windows)]
 fn tls() -> TlsConfig {
     TlsConfig::builder()
@@ -220,19 +233,89 @@ pub fn files(mod_id: i64) -> Result<Vec<FileEntry>, String> {
 
 /// Download one file to `destination`, bounded.
 pub fn download(url: &str, destination: &Path, limit: u64) -> Result<u64, String> {
-    let mut response = client()
+    download_with(
+        url,
+        destination,
+        limit,
+        |_| {},
+        &AtomicBool::new(false),
+    )
+}
+
+/// Download with progress and cancellation, retrying a failed attempt once.
+///
+/// A partial file never survives an error: callers treat the destination as the
+/// finished artifact and would otherwise import a truncated archive.
+pub fn download_with(
+    url: &str,
+    destination: &Path,
+    limit: u64,
+    mut progress: impl FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<u64, String> {
+    let mut last_error = String::new();
+    for _ in 0..2 {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = std::fs::remove_file(destination);
+            return Err("cancelled".to_string());
+        }
+        match download_once(url, destination, limit, &mut progress, cancel) {
+            Ok(total) => return Ok(total),
+            Err(error) => {
+                let _ = std::fs::remove_file(destination);
+                last_error = error;
+            }
+        }
+    }
+    Err(last_error)
+}
+
+fn download_once(
+    url: &str,
+    destination: &Path,
+    limit: u64,
+    progress: &mut dyn FnMut(u64),
+    cancel: &AtomicBool,
+) -> Result<u64, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("cancelled".to_string());
+    }
+    let mut response = download_client()
         .get(url)
         .header("User-Agent", USER_AGENT)
         .call()
         .map_err(|error| error.to_string())?;
+    // Created after the response so a failed GET leaves no file behind.
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let reader = response.body_mut().as_reader();
     let mut file = std::fs::File::create(destination).map_err(|error| error.to_string())?;
-    let copied =
-        std::io::copy(&mut reader.take(limit), &mut file).map_err(|error| error.to_string())?;
-    Ok(copied)
+    let mut reader = response.body_mut().as_reader();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        if total >= limit {
+            break;
+        }
+        let read = reader.read(&mut buffer).map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        let take = read.min((limit - total) as usize);
+        if take > 0 {
+            file.write_all(&buffer[..take])
+                .map_err(|error| error.to_string())?;
+            total += take as u64;
+        }
+        progress(total);
+        if total >= limit {
+            break;
+        }
+    }
+    Ok(total)
 }
 
 /// Where the project publishes the current metadata keys. Kept in this repository
@@ -439,5 +522,167 @@ mod tests {
     #[test]
     fn rejects_a_submission_without_files() {
         assert!(parse_files("{}").is_err());
+    }
+
+    fn temp_dir(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("umml-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    fn read_request(stream: &mut std::net::TcpStream) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut buffer = [0u8; 4096];
+        let mut seen = Vec::new();
+        loop {
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            seen.extend_from_slice(&buffer[..read]);
+            if seen.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+    }
+
+    fn serve(listener: std::net::TcpListener, responses: Vec<(String, Vec<u8>)>) {
+        std::thread::spawn(move || {
+            for (head, body) in responses {
+                let (mut stream, _) = listener.accept().expect("accept");
+                read_request(&mut stream);
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+    }
+
+    fn ok_head(length: usize) -> String {
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n")
+    }
+
+    #[test]
+    fn download_with_reports_progress_and_writes_the_body() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let body: Vec<u8> = (0..300_000u32).map(|value| (value % 251) as u8).collect();
+        serve(listener, vec![(ok_head(body.len()), body.clone())]);
+
+        let dir = temp_dir("download-ok");
+        let destination = dir.join("mod.zip");
+        let url = format!("http://127.0.0.1:{port}/x");
+        let mut seen = Vec::new();
+        let total = download_with(
+            &url,
+            &destination,
+            1024 * 1024,
+            |received| seen.push(received),
+            &AtomicBool::new(false),
+        )
+        .expect("download");
+
+        assert_eq!(total, body.len() as u64);
+        assert_eq!(std::fs::read(&destination).expect("read"), body);
+        assert_eq!(seen.last().copied(), Some(total));
+        assert!(seen.len() > 1, "progress must be reported in blocks");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_truncated_download_removes_the_partial_file() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let partial = vec![b'p'; 200];
+        serve(
+            listener,
+            vec![
+                (ok_head(100_000), partial.clone()),
+                (ok_head(100_000), partial),
+            ],
+        );
+
+        let dir = temp_dir("download-cut");
+        let destination = dir.join("mod.zip");
+        let url = format!("http://127.0.0.1:{port}/x");
+        let result = download_with(
+            &url,
+            &destination,
+            1024 * 1024,
+            |_| {},
+            &AtomicBool::new(false),
+        );
+
+        assert!(result.is_err(), "a short body must fail: {result:?}");
+        assert!(!destination.exists(), "partial file was left behind");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failed_attempt_is_retried_once() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let body = vec![b'g'; 4096];
+        serve(
+            listener,
+            vec![
+                (ok_head(100_000), vec![b'p'; 200]),
+                (ok_head(body.len()), body.clone()),
+            ],
+        );
+
+        let dir = temp_dir("download-retry");
+        let destination = dir.join("mod.zip");
+        let url = format!("http://127.0.0.1:{port}/x");
+        let total = download_with(
+            &url,
+            &destination,
+            1024 * 1024,
+            |_| {},
+            &AtomicBool::new(false),
+        )
+        .expect("retry must succeed");
+
+        assert_eq!(total, body.len() as u64);
+        assert_eq!(std::fs::read(&destination).expect("read"), body);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_cancelled_download_never_creates_the_destination() {
+        let dir = temp_dir("download-cancel");
+        let destination = dir.join("mod.zip");
+        let cancel = AtomicBool::new(true);
+        let result = download_with(
+            "http://127.0.0.1:9/x",
+            &destination,
+            1024,
+            |_| {},
+            &cancel,
+        );
+
+        assert_eq!(result, Err("cancelled".to_string()));
+        assert!(!destination.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn download_stops_at_the_limit() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let body = vec![b'l'; 100_000];
+        serve(listener, vec![(ok_head(body.len()), body.clone())]);
+
+        let dir = temp_dir("download-limit");
+        let destination = dir.join("mod.zip");
+        let url = format!("http://127.0.0.1:{port}/x");
+        let total = download_with(&url, &destination, 1000, |_| {}, &AtomicBool::new(false))
+            .expect("bounded download");
+
+        assert_eq!(total, 1000);
+        let written = std::fs::read(&destination).expect("read");
+        assert_eq!(written.len(), 1000);
+        assert_eq!(written, body[..1000]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

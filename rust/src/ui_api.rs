@@ -13,6 +13,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug)]
 pub enum UiError {
@@ -463,11 +464,36 @@ fn update_package(
     outcome
 }
 
+/// Where an install or update is in its progress, for the queue to report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Downloading { received: u64, total: u64 },
+    Importing,
+    Preparing,
+}
+
 /// Download a catalogue submission and replace the installed mod it belongs to.
 pub fn update_from_submission(
     manager: &Path,
     mod_id: i64,
     file_id: Option<i64>,
+) -> Result<UpdateReport, UiError> {
+    update_from_submission_with(
+        manager,
+        mod_id,
+        file_id,
+        &mut |_| {},
+        &AtomicBool::new(false),
+    )
+}
+
+/// Same as `update_from_submission`, reporting stages and honouring cancellation.
+pub fn update_from_submission_with(
+    manager: &Path,
+    mod_id: i64,
+    file_id: Option<i64>,
+    on_stage: &mut dyn FnMut(Stage),
+    cancel: &AtomicBool,
 ) -> Result<UpdateReport, UiError> {
     let files = crate::provider::files(mod_id).map_err(UiError::Invalid)?;
     let entry = match file_id {
@@ -481,8 +507,23 @@ pub fn update_from_submission(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("download-{mod_id}.bin"));
     let download = manager.join("cache").join("downloads").join(&safe_name);
-    crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
+    let total = entry.size.max(0) as u64;
+    crate::provider::download_with(
+        &entry.url,
+        &download,
+        MAX_DOWNLOAD,
+        |received| on_stage(Stage::Downloading { received, total }),
+        cancel,
+    )
+    .map_err(|error| {
+        if cancel.load(Ordering::Relaxed) && error == "cancelled" {
+            UiError::Invalid("cancelled".to_string())
+        } else {
+            UiError::Invalid(error)
+        }
+    })?;
 
+    on_stage(Stage::Importing);
     let outcome = update_package(manager, &download, None, Some((mod_id, entry.id)));
     let _ = fs::remove_file(&download);
     outcome
@@ -1097,6 +1138,25 @@ pub fn install(
     file_id: Option<i64>,
     key: Option<&str>,
 ) -> Result<InstallReport, UiError> {
+    install_with(
+        manager,
+        mod_id,
+        file_id,
+        key,
+        &mut |_| {},
+        &AtomicBool::new(false),
+    )
+}
+
+/// Same as `install`, reporting stages and honouring cancellation.
+pub fn install_with(
+    manager: &Path,
+    mod_id: i64,
+    file_id: Option<i64>,
+    key: Option<&str>,
+    on_stage: &mut dyn FnMut(Stage),
+    cancel: &AtomicBool,
+) -> Result<InstallReport, UiError> {
     let files = crate::provider::files(mod_id).map_err(UiError::Invalid)?;
     let entry = match file_id {
         Some(wanted) => files.iter().find(|file| file.id == wanted),
@@ -1109,8 +1169,23 @@ pub fn install(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| format!("download-{mod_id}.bin"));
     let download = manager.join("cache").join("downloads").join(&safe_name);
-    crate::provider::download(&entry.url, &download, MAX_DOWNLOAD).map_err(UiError::Invalid)?;
+    let total = entry.size.max(0) as u64;
+    crate::provider::download_with(
+        &entry.url,
+        &download,
+        MAX_DOWNLOAD,
+        |received| on_stage(Stage::Downloading { received, total }),
+        cancel,
+    )
+    .map_err(|error| {
+        if cancel.load(Ordering::Relaxed) && error == "cancelled" {
+            UiError::Invalid("cancelled".to_string())
+        } else {
+            UiError::Invalid(error)
+        }
+    })?;
 
+    on_stage(Stage::Importing);
     let imported = match crate::import::import_archive(manager, &download, None) {
         Ok(imported) => imported,
         Err(crate::import::ImportError::AlreadyImported { id, .. }) => {
@@ -1142,6 +1217,7 @@ pub fn install(
         Err(error) => return Err(error.into()),
     };
     let metadata = open_metadata(manager, key)?;
+    on_stage(Stage::Preparing);
     let prepared = crate::library::prepare_mod(manager, &metadata, &imported.id)?;
 
     // The archive was only transport: the sources are the copy that matters, and

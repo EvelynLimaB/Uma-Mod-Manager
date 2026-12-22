@@ -5,6 +5,7 @@ All notable changes to the Linux/Proton fork are documented here.
 > **Where the Rust engine's history lives.** The engine under `rust/` is released by tag, with an
 > installer and checksums attached to each one, so its changelog is the release list:
 >
+> - [`rust-v0.2.8`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.8) — installs and updates go through one FIFO queue with progress; downloads get their own timeouts, retry once and leave no partial file; concurrent writes no longer collide
 > - [`rust-v0.2.7`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.7) — detection reads every Steam source mature managers read (HKLM keys, both library lists, app manifests, folder scan, uninstall entries); `umml detect --explain`
 > - [`rust-v0.2.6`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.6) — UABE Mod Installer packages (EMIP) applied like any mod; four detection fixes
 > - [`rust-v0.2.5`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.5) — no console window flashing on status polling

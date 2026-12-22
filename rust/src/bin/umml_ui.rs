@@ -23,6 +23,7 @@ mod window {
     use tao::event::{Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
     use tao::window::WindowBuilder;
+    use umml_core::jobs::{self, JobEvent, JobKind, Queue};
     use umml_core::ui_bridge;
     use wry::http::{header::CONTENT_TYPE, Response};
     use wry::WebViewBuilder;
@@ -122,6 +123,66 @@ mod window {
             .expect("static response")
     }
 
+    /// Run the IPC request through the job queue when it is an install/update/cancel.
+    /// Other commands return `None` and keep the per-message thread path.
+    fn queued_command(queue: &Queue, body: &str) -> Option<String> {
+        let request: serde_json::Value = serde_json::from_str(body).ok()?;
+        let id = request
+            .get("id")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let cmd = request.get("cmd").and_then(serde_json::Value::as_str)?;
+        let args = request
+            .get("args")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let (job, mod_id) = match cmd {
+            "install" => {
+                let mod_id = args.get("id").and_then(serde_json::Value::as_i64)?;
+                if mod_id == 0 {
+                    return None;
+                }
+                let file_id = args.get("fileId").and_then(serde_json::Value::as_i64);
+                let key = args
+                    .get("key")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string);
+                let job = queue.enqueue(mod_id, JobKind::Install { file_id, key });
+                (job, mod_id)
+            }
+            "update" => {
+                // Only catalogue updates (numeric id) download; `path` updates are local.
+                let mod_id = args.get("id").and_then(serde_json::Value::as_i64)?;
+                let file_id = args.get("fileId").and_then(serde_json::Value::as_i64);
+                let job = queue.enqueue(mod_id, JobKind::Update { file_id });
+                (job, mod_id)
+            }
+            "cancel" => {
+                let job = args.get("job").and_then(serde_json::Value::as_u64)?;
+                let cancelled = queue.cancel(job);
+                note(format_args!("ipc cancel job {job} -> {cancelled}"));
+                return Some(
+                    serde_json::json!({
+                        "id": id,
+                        "ok": true,
+                        "data": {"cancelled": cancelled},
+                    })
+                    .to_string(),
+                );
+            }
+            _ => return None,
+        };
+        note(format_args!("ipc {cmd} {mod_id} -> job {job}"));
+        Some(
+            serde_json::json!({
+                "id": id,
+                "ok": true,
+                "data": {"job": job, "state": "queued"},
+            })
+            .to_string(),
+        )
+    }
+
     fn argument(name: &str) -> Option<String> {
         let mut arguments = std::env::args();
         while let Some(value) = arguments.next() {
@@ -180,6 +241,27 @@ mod window {
         let event_loop: EventLoop<UserEvent> = EventLoopBuilder::with_user_event().build();
         let proxy = event_loop.create_proxy();
         let loop_manager = manager.clone();
+
+        // One worker serialises installs/updates; events reach the page as notifications.
+        let (job_sender, job_receiver) = std::sync::mpsc::channel::<JobEvent>();
+        let queue = jobs::Queue::start(manager.clone(), move |event| {
+            let _ = job_sender.send(event);
+        });
+        {
+            let notify_proxy = proxy.clone();
+            std::thread::spawn(move || {
+                while let Ok(event) = job_receiver.recv() {
+                    let payload = serde_json::json!({"action": "job", "event": event});
+                    if notify_proxy
+                        .send_event(UserEvent::Notify(payload.to_string()))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+
         let window = WindowBuilder::new()
             .with_title("Uma Mod Manager")
             .with_inner_size(LogicalSize::new(1100.0, 720.0))
@@ -267,6 +349,11 @@ mod window {
                 move |request| {
                     // A download can take a while; never block the window on it.
                     let body = request.body().clone();
+                    if let Some(reply) = queued_command(&queue, &body) {
+                        log_line(&manager, &body, &reply);
+                        let _ = ipc_proxy.send_event(UserEvent::Reply(reply));
+                        return;
+                    }
                     let manager = manager.clone();
                     let proxy = ipc_proxy.clone();
                     std::thread::spawn(move || {

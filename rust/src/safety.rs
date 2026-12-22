@@ -8,6 +8,10 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Distinguishes temporaries written concurrently by threads of this process.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Write bytes atomically: temporary file in the destination directory, fsync,
 /// then rename. Used for JSON documents whose partial write would be corruption.
@@ -23,7 +27,11 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document".to_string());
-    let temporary = parent.join(format!(".{file_name}.umml-tmp-{}", std::process::id()));
+    let temporary = parent.join(format!(
+        ".{file_name}.umml-tmp-{}-{}",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     {
         let mut output = File::create(&temporary)?;
         output.write_all(data)?;
@@ -281,7 +289,11 @@ pub fn atomic_copy_file(source: &Path, target: &Path) -> io::Result<()> {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "target".to_string());
-    let temporary = parent.join(format!(".{file_name}.umml-tmp-{}", std::process::id()));
+    let temporary = parent.join(format!(
+        ".{file_name}.umml-tmp-{}-{}",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
 
     {
         let mut input = File::open(source)?;
@@ -463,6 +475,51 @@ mod tests {
         for raw in ["con", "CON.txt", "a/nul/b", "com3"] {
             assert!(normalize_relative_path(raw).is_err(), "accepted {raw:?}");
         }
+    }
+
+    #[test]
+    fn concurrent_atomic_writes_never_collide() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = std::env::temp_dir().join(format!("umml-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir");
+        let target = dir.join("mods.json");
+        let barrier = Arc::new(Barrier::new(8));
+        let mut handles = Vec::new();
+        for worker in 0..8u32 {
+            let target = target.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || -> Vec<Vec<u8>> {
+                barrier.wait();
+                let mut written = Vec::new();
+                for round in 0..40u32 {
+                    let payload = format!("worker-{worker}-round-{round}").into_bytes();
+                    atomic_write(&target, &payload).expect("concurrent write");
+                    written.push(payload);
+                }
+                written
+            }));
+        }
+        let mut allowed = Vec::new();
+        for handle in handles {
+            allowed.extend(handle.join().expect("worker"));
+        }
+
+        let final_bytes = fs::read(&target).expect("final file");
+        assert!(
+            allowed.contains(&final_bytes),
+            "final file is not one of the written payloads: {:?}",
+            String::from_utf8_lossy(&final_bytes)
+        );
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .expect("list")
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains("umml-tmp"))
+            .map(|entry| entry.file_name())
+            .collect();
+        assert!(leftovers.is_empty(), "temporaries left: {leftovers:?}");
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

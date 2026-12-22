@@ -15,6 +15,7 @@ pub mod emip;
 pub mod import;
 pub mod install_detect;
 pub mod journal;
+pub mod jobs;
 pub mod library;
 pub mod meta;
 pub mod prepare;

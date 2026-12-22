@@ -362,6 +362,14 @@ as an alternative. Both assets and their SHA-256 lines are published by
    `appmanifest_<appid>.acf` with `installdir` and the uninstalled flag, a `common`
    folder scan, the `Uninstall\Steam App <id>` entry, `UMML_GAME_DIR`), and
    `umml detect --explain` prints every root, library and manifest it looked at.
+   **And by `rust-v0.2.8`**: Discover's Install failed with `timeout: global` because the
+   API client's 20 s global deadline also covered file downloads, and GameBanana's file
+   cache measured 20 s to first byte and 60 KB/s. Downloads now use their own client
+   (connect 15 s, response and per-read 30 s, no global deadline), retry once, remove
+   the partial file on error and report progress. Installs and updates go through one
+   FIFO queue (`jobs::Queue`) instead of a thread per IPC message, so two clicks no
+   longer write `mods.json` concurrently; `atomic_write` temp files carry a counter so
+   two threads of one process cannot share a name.
 
 ## Traps already paid for
 

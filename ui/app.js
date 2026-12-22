@@ -346,9 +346,72 @@ function logLine(message) {
   while (list.children.length > 20) list.lastChild.remove();
 }
 
+// Queued installs/updates report progress as job events; the reply that starts
+// the job already resolved the click. A missing card means the user moved on.
+function applyJobEvent(event) {
+  if (!event) return;
+  const updateButton = document.querySelector(`[data-update="${event.mod_id}"]`);
+  const installButton = document.querySelector(`[data-install="${event.mod_id}"]`);
+  const button = installButton || updateButton;
+  const updating = Boolean(updateButton);
+  const card = button ? button.closest(".card") : null;
+  const note = (text) => {
+    if (!card) return;
+    let line = card.querySelector("[data-note]");
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "meta";
+      line.dataset.note = "1";
+      card.appendChild(line);
+    }
+    line.textContent = text;
+  };
+  if (!button) {
+    if (event.state === "done") load();
+    return;
+  }
+  const resetButton = () => {
+    button.disabled = false;
+    button.textContent = updating ? "Update" : "Install";
+  };
+  if (event.state === "queued") {
+    button.disabled = true;
+    note("queued…");
+  } else if (event.state === "downloading") {
+    const total = Number(event.total) || 0;
+    const received = Number(event.received) || 0;
+    const percent = total > 0 ? ` (${Math.floor((received * 100) / total)}%)` : "";
+    note(`downloading ${formatBytes(received)}${total ? ` / ${formatBytes(total)}` : ""}${percent}…`);
+  } else if (event.state === "importing") {
+    note("importing…");
+  } else if (event.state === "preparing") {
+    note("preparing…");
+  } else if (event.state === "done") {
+    const reply = event.reply || {};
+    button.disabled = false;
+    button.textContent = updating ? "updated" : "installed";
+    note(
+      updating
+        ? `${reply.id} v${reply.version} — ${reply.targets} target(s); replaced ${(reply.replaced_versions || []).join(", ") || "nothing"}`
+        : `${reply.id} v${reply.version} — ${reply.targets} target(s), enabled`
+    );
+    load();
+  } else if (event.state === "failed") {
+    resetButton();
+    note(`failed: ${event.error}`);
+  } else if (event.state === "cancelled") {
+    resetButton();
+    note("cancelled");
+  }
+}
+
 // The page is told about things it did not ask for, such as a dropped file.
 window.__ummlNotify = (payload) => {
   if (!payload) return;
+  if (payload.action === "job") {
+    applyJobEvent(payload.event);
+    return;
+  }
   if (payload.action === "import") {
     const reply = payload.reply || {};
     if (reply.ok) {
@@ -882,6 +945,13 @@ document.getElementById("discover-list").addEventListener("click", async (event)
     button.disabled = false;
     button.textContent = updating ? "Update" : "Install";
     note(`failed: ${response ? response.error : "no bridge"}`);
+    return;
+  }
+  if (response.data && response.data.job) {
+    // The job events drive the rest: progress, done, failure or cancellation.
+    button.disabled = true;
+    button.textContent = "queued…";
+    note("queued…");
     return;
   }
   const data = response.data;
