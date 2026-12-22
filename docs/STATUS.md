@@ -302,6 +302,8 @@ as an alternative. Both assets and their SHA-256 lines are published by
    narration pipeline, so a `0.2.3` for a single command was not worth a release.
    `Cargo.toml` and the README keep naming the *released* version, and `scripts/docs_audit.py`
    enforces that they agree. Bump both together when the tag is cut, not before.
+   **Cut on 2026-12-22 as `rust-v0.2.3`** once the icon landed: the release carries the
+   `status` verb and the icon in window, executable and installer, nothing else.
 
 ## Traps already paid for
 
