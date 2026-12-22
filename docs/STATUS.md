@@ -307,6 +307,9 @@ as an alternative. Both assets and their SHA-256 lines are published by
    **Followed the same day by `rust-v0.2.4`**, for two defects that were visible on screen:
    the console window opening beside the app (the binary was linked as a console
    application) and the status pills stretching to the height of the Play button.
+   **And by `rust-v0.2.5`**: with no console of its own, each `tasklist` spawned by the
+   5-second status poll got its own console window; child processes now run with
+   `CREATE_NO_WINDOW` (`safety::quiet_command`).
 
 ## Traps already paid for
 
