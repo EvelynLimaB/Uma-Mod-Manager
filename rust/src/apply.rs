@@ -8,7 +8,7 @@
 
 use crate::journal::{Journal, JournalPhase, SnapshotEntry, JOURNAL_VERSION};
 use crate::recovery::{recover_incomplete_transactions, RecoveryError};
-use crate::safety::{atomic_copy_file, atomic_write, path_under, sha256_file, SafetyError};
+use crate::safety::{atomic_copy_file, atomic_write, path_under, sha256_file, target_path, SafetyError};
 use crate::target::{canonical_dat_path, TargetId};
 use serde::Serialize;
 use serde_json::json;
@@ -437,7 +437,7 @@ pub fn apply_claims(
     )?;
 
     for relative in &affected {
-        let path = path_under(dat, relative)?;
+        let path = target_path(dat, relative)?;
         let existed = path.is_file();
         let mut entry = SnapshotEntry {
             existed,
@@ -472,7 +472,7 @@ pub fn apply_claims(
     let mut new_active = serde_json::Map::new();
 
     for relative in &affected {
-        let path = path_under(dat, relative)?;
+        let path = target_path(dat, relative)?;
         match resolution.claims.get(relative) {
             Some(claim) => {
                 let source_hash = sha256_file(&claim.source).map_err(|error| {

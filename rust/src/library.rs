@@ -30,6 +30,8 @@ pub enum LibraryError {
     Prepare(PrepareError),
     MissingLibrary(PathBuf),
     UnknownMod(String),
+    /// A UABE installer package could not be prepared.
+    Emip(String),
     /// No source file produced a target; the mod cannot be deployed.
     NothingPrepared {
         unmapped: usize,
@@ -46,6 +48,7 @@ impl fmt::Display for LibraryError {
                 write!(formatter, "missing library file: {}", path.display())
             }
             Self::UnknownMod(id) => write!(formatter, "unknown mod: {id}"),
+            Self::Emip(detail) => write!(formatter, "installer package: {detail}"),
             Self::NothingPrepared { unmapped, not_bundles } => write!(
                 formatter,
                 "no compatible assets: {unmapped} bundle(s) are not in this game version's metadata and {not_bundles} file(s) are not UnityFS bundles"
@@ -114,6 +117,11 @@ pub fn prepare_mod(
     let mut files = Map::new();
 
     for file in walk(&source_path)? {
+        let bytes = fs::read(&file)?;
+        if let Ok(package) = crate::emip::parse(&bytes) {
+            prepare_emip(manager, &package, &prepared_root, &mut files, &mut report)?;
+            continue;
+        }
         match decode_bundle(&file, metadata) {
             Ok(prepared) => {
                 write_prepared(&prepared, &prepared_root)?;
@@ -164,6 +172,76 @@ pub fn prepare_mod(
 
     report.targets.sort();
     Ok(report)
+}
+
+/// Prepare a UABE Mod Installer package.
+///
+/// Every asset entry names a Unity serialized file in the game, and each replacer
+/// replaces one object inside it. The prepared artifact is the whole patched file, so
+/// the normal apply/baseline/restore path writes and undoes it like any other target,
+/// under the key `@root/<path from the game root>`.
+fn prepare_emip(
+    manager: &Path,
+    package: &crate::emip::Package,
+    prepared_root: &Path,
+    files: &mut Map<String, Value>,
+    report: &mut PrepareReport,
+) -> Result<(), LibraryError> {
+    let root = game_root(manager).ok_or_else(|| {
+        LibraryError::Emip("the game folder is not set in settings.json".to_string())
+    })?;
+    for asset in &package.assets {
+        let relative = asset
+            .path
+            .trim_start_matches(".\\")
+            .trim_start_matches("./");
+        let relative = crate::safety::normalize_relative_path(relative)
+            .map_err(|error| LibraryError::Emip(format!("{}: {error}", asset.path)))?;
+        let live = crate::safety::path_under(&root, &relative)
+            .map_err(|error| LibraryError::Emip(format!("{relative}: {error}")))?;
+        let mut bytes = fs::read(&live).map_err(|error| {
+            LibraryError::Emip(format!("cannot read {}: {error}", live.display()))
+        })?;
+        for replacer in &asset.replacers {
+            match replacer {
+                crate::emip::Replacer::ReplaceObject {
+                    path_id,
+                    class_id,
+                    bytes: new_bytes,
+                } => {
+                    crate::unity_assets::replace_object(&mut bytes, *path_id, *class_id, new_bytes)
+                        .map_err(|error| LibraryError::Emip(format!("{relative}: {error}")))?;
+                }
+            }
+        }
+        let target = format!("@root/{relative}");
+        let prepared = crate::prepare::PreparedBundle {
+            asset_name: package.name.clone(),
+            target: target.clone(),
+            bundle_key: 0,
+            sha256: sha256_hex(&bytes),
+            bytes,
+        };
+        write_prepared(&prepared, prepared_root)?;
+        files.insert(target.clone(), Value::String(prepared.sha256));
+        report.targets.push(target);
+    }
+    Ok(())
+}
+
+/// The game root derived from `dat_path`: `<root>/<Game>_Data/Persistent/dat`.
+fn game_root(manager: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(manager.join("settings.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let dat = value.get("dat_path")?.as_str()?;
+    let dat = Path::new(dat);
+    Some(dat.parent()?.parent()?.parent()?.to_path_buf())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn walk(root: &Path) -> io::Result<Vec<PathBuf>> {

@@ -125,6 +125,23 @@ pub fn path_under(root: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
     Ok(path)
 }
 
+/// Resolve a target key to a file on disk.
+///
+/// Bundle targets are relative to `dat` (`3G/3GKR...`). A UABE installer target lives
+/// outside `dat`: the key `@root/<path>` is relative to the game root, three levels up
+/// from `dat` (`<root>/<Game>_Data/Persistent/dat`). Both are confined by `path_under`.
+pub fn target_path(dat: &Path, relative: &str) -> Result<PathBuf, SafetyError> {
+    if let Some(rest) = relative.strip_prefix("@root/") {
+        let root = dat
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .ok_or(SafetyError::NoParent)?;
+        return path_under(root, rest);
+    }
+    path_under(dat, relative)
+}
+
 /// Whether a path segment names a Windows device (`CON`, `NUL`, `COM1`…).
 ///
 /// `CON.txt` opens the console device too, so the check is on the part before the

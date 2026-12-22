@@ -206,7 +206,27 @@ What was measured:
 So the manager could support this class of mod, and it does not need a Unity serialized-file
 writer of its own if a helper is acceptable - but the engine is Rust-only by design, so
 porting the serialized-file patch (object table offsets and alignment, header file size) is
-the real work. Not implemented yet.
+the real work.
+
+Implemented the same day:
+
+- `emip.rs` reads the EMIP package (magic, strings, class database skipped by its header,
+  asset entries, `AssetModifierFromMemory` replacers; anything else is refused, not skipped).
+- `unity_assets.rs` replaces one object in a version 22 serialized file: parses header,
+  types and the object table, writes the new bytes, shifts the offsets of later objects,
+  updates the header file size; refuses class mismatch, missing object, overlap, type trees.
+- `import` accepts a single-exe EMIP package with a synthesised manifest (id from the mod
+  name, version 1).
+- `prepare` patches the live game file and stores the result as target
+  `@root/<path from the game root>` (the game root is three levels above `dat`); `apply` and
+  `recovery` resolve that key with `safety::target_path`. Baselines, journals and restore
+  work unchanged, because the prepared artifact is the whole patched file.
+- `prepare_emip` reads `dat_path` from `settings.json` to find the game root.
+
+Verified end to end through the CLI on the real game: import -> prepare (1 target,
+136,106,056 bytes, object 105 equal to the package's) -> apply (installed 1, unchanged 13) ->
+baseline equals the original file -> restore returns the original hash. 166 tests, clippy
+clean.
 
 ## Metadata key: not a constant
 

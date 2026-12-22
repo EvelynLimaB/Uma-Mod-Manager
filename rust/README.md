@@ -15,7 +15,7 @@ window.
 
 ```powershell
 cd rust
-cargo test                                   # 129 unit + 2 CLI + 19 + 6 adversarial + 4 MCP
+cargo test                                   # 135 unit + 2 CLI + 19 + 6 adversarial + 4 MCP
 cargo build --release --bin umml             # CLI
 cargo build --release --bin umml_ui          # window
 cargo run --release --bin umml_ui -- --ui ..\ui     # opens the window

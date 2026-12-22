@@ -81,7 +81,7 @@ zip has the same binaries beside `Run.cmd`.
 
 - **Rust engine `0.2.5`** — the version to install.
   Installed and started on a clean Windows (Windows Sandbox, no Visual C++ redistributable),
-  C runtime linked statically, **160 tests**, clippy clean on Windows and Linux.
+  C runtime linked statically, **166 tests**, clippy clean on Windows and Linux.
   Unsigned, so SmartScreen may warn on first run.
 - **Python manager `0.2.0~alpha22`** — frozen reference. Windows portable, Debian and AppImage
   packages are produced from that same source and validated independently. Keep the previous
@@ -94,7 +94,7 @@ zip has the same binaries beside `Run.cmd`.
 
 | | what it is | state |
 |---|---|---|
-| [`rust/`](rust/README.md) | the engine under development: CLI, native window, MCP server, 160 automated tests | **`0.2.5`** — the build to install. Windows x64, Global |
+| [`rust/`](rust/README.md) | the engine under development: CLI, native window, MCP server, 166 automated tests | **`0.2.5`** — the build to install. Windows x64, Global |
 | the Python manager at the root | the original manager, kept as the **behavioural oracle** | frozen at `0.2.0~alpha22` |
 
 The Python build is not abandoned. It is the reference that decides what the Rust build must do in

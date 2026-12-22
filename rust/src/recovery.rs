@@ -5,7 +5,7 @@
 //! else happens, and the transaction directory must be gone afterwards.
 
 use crate::journal::{Journal, JournalPhase};
-use crate::safety::{atomic_copy_file, path_under, sha256_file};
+use crate::safety::{atomic_copy_file, path_under, sha256_file, target_path};
 use crate::target::TargetId;
 use std::fmt;
 use std::fs;
@@ -202,7 +202,7 @@ fn active_state_records(state: &Path, transaction: &Path) -> Result<bool, Recove
 /// the restored file.
 fn rollback(snapshots: &Path, dat: &Path, journal: &Journal) -> Result<(), RecoveryError> {
     for (relative, entry) in &journal.manifest {
-        let target = path_under(dat, relative)?;
+        let target = target_path(dat, relative)?;
         let Some(expected) = entry
             .sha256
             .as_ref()

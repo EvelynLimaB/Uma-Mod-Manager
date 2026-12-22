@@ -135,9 +135,25 @@ pub fn import_folder_with(
     caps: Caps,
 ) -> Result<ImportedMod, ImportError> {
     let root = find_mod_root(folder)?;
-    let manifest_path = manifest_in(&root)
-        .ok_or_else(|| ImportError::NotAMod(format!("no manifest in {}", root.display())))?;
-    let manifest: Value = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+    let manifest_path = manifest_in(&root);
+    let manifest: Value = match &manifest_path {
+        Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+        None => match emip_in(&root) {
+            // A UABE Mod Installer package carries its own name; there is no manifest
+            // file inside. Synthesise one so the package registers like any other mod.
+            Some((_, package)) => json!({
+                "id": sanitize_id(&package.name),
+                "name": package.name,
+                "version": "1",
+            }),
+            None => {
+                return Err(ImportError::NotAMod(format!(
+                    "no manifest in {}",
+                    root.display()
+                )))
+            }
+        },
+    };
 
     let declared = id_override
         .map(str::to_string)
@@ -157,7 +173,9 @@ pub fn import_folder_with(
         .unwrap_or_default();
     let id = sanitize_id(&declared);
     if id.is_empty() {
-        return Err(ImportError::MissingId(manifest_path));
+        return Err(ImportError::MissingId(
+            manifest_path.unwrap_or_else(|| root.join("umml-mod.json")),
+        ));
     }
     let name = manifest
         .get("name")
@@ -179,6 +197,14 @@ pub fn import_folder_with(
     }
     fs::create_dir_all(&destination)?;
     copy_tree(&root, &destination, caps)?;
+    if manifest_path.is_none() {
+        // The installer package has no manifest inside; write the synthesised one so
+        // the folder stays self-describing after a re-adopt.
+        fs::write(
+            destination.join("umml-mod.json"),
+            serde_json::to_vec_pretty(&manifest)?,
+        )?;
+    }
 
     let imported = ImportedMod {
         id,
@@ -488,6 +514,34 @@ fn manifest_in(root: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// A UABE Mod Installer package: the only file is an `.exe` with an EMIP package
+/// appended to it.
+fn emip_in(root: &Path) -> Option<(PathBuf, crate::emip::Package)> {
+    let mut files: Vec<PathBuf> = fs::read_dir(root)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect();
+    files.sort();
+    if files.len() != 1 {
+        return None;
+    }
+    let path = files.remove(0);
+    let is_exe = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("exe"))
+        .unwrap_or(false);
+    if !is_exe {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    crate::emip::parse(&bytes)
+        .ok()
+        .map(|package| (path, package))
+}
+
 /// A mod root is a folder with a manifest, or a folder with exactly one child
 /// folder that has one (archives usually wrap the mod in a directory).
 ///
@@ -524,6 +578,23 @@ fn find_mod_root(folder: &Path) -> Result<PathBuf, ImportError> {
     } else {
         String::new()
     };
+
+    if names.len() == 1 && names[0].to_ascii_lowercase().ends_with(".exe") {
+        // A UABE Mod Installer package is a single .exe with an EMIP package appended.
+        // It is not a UMML folder, but its object replacements can be applied, so the
+        // folder is a mod root.
+        if emip_in(folder).is_some() {
+            return Ok(folder.to_path_buf());
+        }
+        if let Ok(bytes) = fs::read(folder.join(&names[0])) {
+            if let Err(crate::emip::EmipError::Unsupported(detail)) = crate::emip::parse(&bytes) {
+                return Err(ImportError::NotAMod(format!(
+                    "`{}` is a UABE installer with content this build cannot apply: {detail}",
+                    names[0]
+                )));
+            }
+        }
+    }
 
     let installer = names.len() == 1 && names[0].to_ascii_lowercase().ends_with(".exe");
     Err(ImportError::NotAMod(if names.is_empty() {
