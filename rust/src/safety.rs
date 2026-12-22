@@ -284,6 +284,23 @@ pub fn atomic_copy_file(source: &Path, target: &Path) -> io::Result<()> {
     }
 }
 
+/// A command that never opens its own console window.
+///
+/// The window binary is a GUI subsystem process and has no console, so a console child
+/// such as `tasklist` or `reg` would allocate one — a window that flashes on screen on
+/// every poll. `CREATE_NO_WINDOW` gives the child a console without a window; the command
+/// line keeps its own console and is unaffected.
+pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

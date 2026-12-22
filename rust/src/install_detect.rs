@@ -104,7 +104,7 @@ fn registry_steam_path() -> Option<PathBuf> {
     if std::env::consts::OS != "windows" {
         return None;
     }
-    let output = std::process::Command::new("reg")
+    let output = crate::safety::quiet_command("reg")
         .args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
         .output()
         .ok()?;

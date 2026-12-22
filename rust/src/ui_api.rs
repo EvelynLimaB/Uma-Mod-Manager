@@ -212,7 +212,7 @@ pub fn game_running() -> Result<bool, UiError> {
     if std::env::consts::OS != "windows" {
         return Ok(false);
     }
-    let output = std::process::Command::new("tasklist")
+    let output = crate::safety::quiet_command("tasklist")
         .args(["/FO", "CSV", "/NH"])
         .output()?;
     if !output.status.success() {
@@ -252,12 +252,12 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
     if !dry_run {
         match &app_id {
             Some(id) => {
-                std::process::Command::new("cmd")
+                crate::safety::quiet_command("cmd")
                     .args(["/c", "start", "", &format!("steam://rungameid/{id}")])
                     .spawn()?;
             }
             None => {
-                std::process::Command::new(&exe)
+                crate::safety::quiet_command(&exe)
                     .current_dir(&game)
                     .spawn()?;
             }
