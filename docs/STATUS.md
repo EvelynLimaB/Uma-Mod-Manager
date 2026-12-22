@@ -272,7 +272,7 @@ What a user gets, matching what other mod managers do:
 | remove | two clicks, then deletes files + registry entry + profile references |
 | restore | two clicks; every file the manager owns is put back from its baseline |
 | plan | names the game asset behind each target, read backwards from the metadata |
-| detection | Steam registry → `libraryfolders.vdf` → usual folders; fills only what is missing |
+| detection | Steam registry → `libraryfolders.vdf` → appmanifest → common folder scan → usual folders; fills only what is missing |
 | storage | size per mod, total, orphan cleanup |
 
 Roadmap superseded: this is not Tauri. The shell is `tao` + `wry` directly,
@@ -356,6 +356,12 @@ as an alternative. Both assets and their SHA-256 lines are published by
    **And by `rust-v0.2.6`**: UABE Mod Installer packages (EMIP) are accepted as mods, and
    four auto-detection fixes landed (duplicate Steam roots, case-sensitive `installdir`,
    recorded `game_path` losing to detection, stale `meta_path` after the game moves).
+   **And by `rust-v0.2.7`**: detection reads the sources the mature managers read
+   (HKCU `SteamPath`/`SteamExe`, both HKLM `InstallPath` views, `steamapps` and `config`
+   `libraryfolders.vdf` in old and new format, `config.vdf` `BaseInstallFolder_*`,
+   `appmanifest_<appid>.acf` with `installdir` and the uninstalled flag, a `common`
+   folder scan, the `Uninstall\Steam App <id>` entry, `UMML_GAME_DIR`), and
+   `umml detect --explain` prints every root, library and manifest it looked at.
 
 ## Traps already paid for
 

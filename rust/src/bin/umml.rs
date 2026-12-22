@@ -30,6 +30,7 @@ fn main() -> ExitCode {
     let mut region = String::new();
     let mut json = false;
     let mut dry_run = false;
+    let mut explain = false;
     let mut settings_patch: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     let mut page: u32 = 1;
     let mut limit: u32 = 10;
@@ -75,6 +76,7 @@ fn main() -> ExitCode {
             }
             "--json" => json = true,
             "--dry-run" => dry_run = true,
+            "--explain" => explain = true,
             "--dat-path" | "--meta-path" | "--meta-key" | "--theme" => {
                 index += 1;
                 let key = argument.trim_start_matches("--").replace('-', "_");
@@ -162,6 +164,11 @@ fn main() -> ExitCode {
                     println!("  meta {}", report.meta_path);
                 } else {
                     println!("not found: {}", report.source);
+                }
+                if explain {
+                    for line in umml_core::install_detect::explain() {
+                        println!("  {line}");
+                    }
                 }
                 ExitCode::SUCCESS
             }
@@ -1227,6 +1234,7 @@ Options
   --meta <path>     Metadata database, apply only
   --key <hex>       Metadata key, apply only; normally found automatically
   --json            Machine-readable output
+  --explain         detect: also print every Steam root, library and manifest it looked at
 
 Nothing touches the game until `apply`, and `apply` refuses while the game is
 running. A wrong or stale metadata key is reported, never worked around."
