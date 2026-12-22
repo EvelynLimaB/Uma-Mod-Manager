@@ -185,6 +185,29 @@ reads this metadata** — this is not a reimplementation of an existing crate.
 5. Releases are published from `release/<version>` branches; merge before
    announcing, or `main` drifts again.
 
+## Spike result: UABE Mod Installer (resources.assets), 2026-12-22
+
+A mod from GameBanana (id 665326, "UM:PD Dark Mode") is not a UMML package: the zip holds a
+UABE Mod Installer executable (`EMIP` package). It targets
+`UmamusumePrettyDerby_Data/resources.assets` - a Unity 2022.3 serialized file, not a bundle
+in `Persistent/dat` - and replaces exactly one object: Texture2D `SteamPreIn_tex`, class 28,
+pathID 105, 156 bytes in the current game build, with 4,194,436 bytes.
+
+What was measured:
+
+- the EMIP package was decoded from UABE's open source: magic, version 2, name/creator,
+  a `ClassDatabaseFile`, one asset entry (type Assets), one `AssetModifierFromMemory`
+  replacer for pathID 105.
+- `resources.assets` was rewritten with UnityPy (`set_raw_data` + `save`): 870,098 objects
+  before and after, object 105 with the new bytes, six unrelated objects hash-identical.
+- the patched file was copied over the real one after a backup, the game was launched and
+  the dark UI appeared with no crash.
+
+So the manager could support this class of mod, and it does not need a Unity serialized-file
+writer of its own if a helper is acceptable - but the engine is Rust-only by design, so
+porting the serialized-file patch (object table offsets and alignment, header file size) is
+the real work. Not implemented yet.
+
 ## Metadata key: not a constant
 
 The Global key rotates with every game maintenance. It was updated in Jul/2026
