@@ -111,6 +111,17 @@ if (new URLSearchParams(location.search).has("mock")) {
         };
       } else if (request.cmd === "settings_get") {
         data = { dat_path: state.dat, meta_path: "", theme: "dark", manager: "C:/mock/UMML Manager" };
+      } else if (request.cmd === "addons") {
+        data = {
+          found: true,
+          game: "D:/SteamLibrary/.../UmamusumePrettyDerby",
+          addons: [{
+            name: "Hachimi Edge",
+            kind: "loader DLL",
+            markers: ["cri_mana_vpx.dll", "hachimi/config.json"],
+          }],
+          notes: [],
+        };
       } else if (request.cmd === "detect") {
         state.gameFound = true;
         state.dat = "D:/SteamLibrary/.../Persistent/dat";
@@ -967,8 +978,45 @@ document.getElementById("discover-list").addEventListener("click", async (event)
 // ---------------------------------------------------------------------------
 // Settings and detection
 // ---------------------------------------------------------------------------
+async function loadAddons() {
+  const summary = document.getElementById("addons-summary");
+  const list = document.getElementById("addons-list");
+  summary.textContent = "Checking…";
+  list.hidden = true;
+  list.replaceChildren();
+
+  const response = await call("addons");
+  if (!response || !response.ok) {
+    summary.textContent = "Could not check the game folder for add-ons.";
+    return;
+  }
+  const data = response.data;
+  if (!data.found || data.addons.length === 0) {
+    summary.textContent = "No add-ons found in the game folder.";
+    return;
+  }
+
+  summary.textContent = "Add-ons found in the game folder:";
+  for (const addon of data.addons) {
+    const row = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = addon.name;
+    row.textContent = ` — ${addon.kind}: ${addon.markers.join(", ")}`;
+    row.prepend(name);
+    list.appendChild(row);
+  }
+  for (const note of data.notes) {
+    const row = document.createElement("li");
+    row.className = "meta";
+    row.textContent = note;
+    list.appendChild(row);
+  }
+  list.hidden = false;
+}
+
 async function loadSettings() {
   const response = await call("settings_get");
+  await loadAddons();
   if (!response || !response.ok) return;
   const settings = response.data || {};
   state.dat = settings.dat_path || "";
@@ -1013,7 +1061,10 @@ for (const [element, key] of [["dat-path", "dat_path"], ["meta-path", "meta_path
       resultText(`failed: ${response ? response.error : "no bridge"}`);
       return;
     }
-    if (key === "dat_path") state.dat = value;
+    if (key === "dat_path") {
+      state.dat = value;
+      await loadAddons();
+    }
     resultText("settings saved");
   });
 }

@@ -289,6 +289,19 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
     })
 }
 
+/// Add-ons found in the game folder: read-only, never managed here.
+pub fn addons(manager: &Path) -> Result<crate::addons::AddonsReport, UiError> {
+    Ok(match game_root(manager) {
+        Some(game) => crate::addons::detect(&game),
+        None => crate::addons::AddonsReport {
+            game: String::new(),
+            found: false,
+            addons: Vec::new(),
+            notes: vec!["game not found".to_string()],
+        },
+    })
+}
+
 /// The game folder: recorded, then detected, then derived from the asset path.
 ///
 /// Settings first: a path the user chose is a decision, and an automatic guess must

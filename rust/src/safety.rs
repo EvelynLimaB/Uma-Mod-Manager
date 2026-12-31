@@ -37,11 +37,32 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
         output.write_all(data)?;
         output.sync_all()?;
     }
-    match fs::rename(&temporary, path) {
+    match replace_with_retry(&temporary, path) {
         Ok(()) => Ok(()),
         Err(error) => {
             let _ = fs::remove_file(&temporary);
             Err(error)
+        }
+    }
+}
+
+/// Replace `path` with the finished temporary, retrying when Windows refuses.
+///
+/// `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING` fails with access denied while
+/// another thread of this process (or a scanner) still has the destination open
+/// during its own rename. The retry is short and bounded; the write is idempotent.
+fn replace_with_retry(temporary: &Path, path: &Path) -> io::Result<()> {
+    let mut delay = std::time::Duration::from_millis(5);
+    let mut attempt = 0u32;
+    loop {
+        match fs::rename(temporary, path) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && attempt < 8 => {
+                attempt += 1;
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(std::time::Duration::from_millis(100));
+            }
+            Err(error) => return Err(error),
         }
     }
 }
@@ -304,7 +325,7 @@ pub fn atomic_copy_file(source: &Path, target: &Path) -> io::Result<()> {
 
     // std::fs::rename replaces the destination on Windows (MoveFileEx with
     // MOVEFILE_REPLACE_EXISTING) and on Unix, so this is the commit point.
-    match fs::rename(&temporary, target) {
+    match replace_with_retry(&temporary, target) {
         Ok(()) => Ok(()),
         Err(error) => {
             let _ = fs::remove_file(&temporary);

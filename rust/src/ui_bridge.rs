@@ -44,6 +44,7 @@ pub fn handle(manager: &Path, body: &str) -> String {
             ui_api::library_summary(manager, Some(text_arg(&args, "profile"))),
         ),
         "detect" => reply(id, ui_api::detect(manager)),
+        "addons" => reply(id, ui_api::addons(manager)),
         "enable" => {
             let enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             match ui_api::set_enabled(

@@ -645,11 +645,23 @@ mod claims_tests {
     }
 
     #[test]
-    fn installs_then_restores_the_vanilla_bytes() {
+    fn installs_then_restores_the_vanilla_bytes_without_touching_addons() {
         let layout = Layout::new("roundtrip");
         let target = layout.dat.join("dd").join("recover");
         fs::create_dir_all(target.parent().expect("parent")).expect("dat");
         fs::write(&target, b"vanilla").expect("vanilla");
+
+        let game = layout.root.join("game");
+        let proxy = game.join("winhttp.dll");
+        let config = game.join("hachimi/config.json");
+        fs::create_dir_all(config.parent().expect("parent")).expect("hachimi folder");
+        let settings = br#"{"load_libraries":[]}"#;
+        fs::write(&proxy, b"proxy").expect("proxy DLL");
+        fs::write(&config, settings).expect("config");
+        let assert_addons_unchanged = || {
+            assert_eq!(fs::read(&proxy).expect("proxy DLL"), b"proxy");
+            assert_eq!(fs::read(&config).expect("config"), settings);
+        };
 
         install_library(&layout, b"mod-bytes");
 
@@ -658,6 +670,7 @@ mod claims_tests {
         let report = apply_claims(&layout.manager, &layout.dat, &layout.meta, &on).expect("apply");
         assert_eq!(report.installed, 1);
         assert_eq!(fs::read(&target).expect("read"), b"mod-bytes");
+        assert_addons_unchanged();
 
         let baseline = fs::read(layout.manager.join("baseline/dd/recover")).expect("baseline");
         assert_eq!(baseline, b"vanilla");
@@ -667,6 +680,7 @@ mod claims_tests {
             apply_claims(&layout.manager, &layout.dat, &layout.meta, &off).expect("restore");
         assert_eq!(report.restored, 1);
         assert_eq!(fs::read(&target).expect("read"), b"vanilla");
+        assert_addons_unchanged();
     }
 
     #[test]

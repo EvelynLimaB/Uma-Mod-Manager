@@ -273,6 +273,7 @@ What a user gets, matching what other mod managers do:
 | restore | two clicks; every file the manager owns is put back from its baseline |
 | plan | names the game asset behind each target, read backwards from the metadata |
 | detection | Steam registry → `libraryfolders.vdf` → appmanifest → common folder scan → usual folders; fills only what is missing |
+| add-ons | read-only markers at the game root (`cri_mana_vpx.dll`, proxy DLLs, `hachimi/`, plugins); Settings and `umml addons`; never read inside `_Data`, never modified |
 | storage | size per mod, total, orphan cleanup |
 
 Roadmap superseded: this is not Tauri. The shell is `tao` + `wry` directly,
@@ -370,6 +371,14 @@ as an alternative. Both assets and their SHA-256 lines are published by
    FIFO queue (`jobs::Queue`) instead of a thread per IPC message, so two clicks no
    longer write `mods.json` concurrently; `atomic_write` temp files carry a counter so
    two threads of one process cannot share a name.
+   **And by `rust-v0.2.9`**: add-ons installed in the game folder (Hachimi Edge's
+   `cri_mana_vpx.dll` + `hachimi/config.json` with `load_libraries` plugins, proxy DLLs
+   `winhttp`/`version`/`opengl32`, Uma Stan plugin, `uma_recorder`) are detected read-only
+   and listed in Settings and `umml addons`; the game's own `cri_mana_vpx.dll` under
+   `_Data\Plugins\x86_64` is not a marker. A test proves apply/restore leave add-on files
+   byte-identical. `atomic_write`/`atomic_copy_file` retry a Windows `MoveFileEx` that
+   fails with access denied while another thread is mid-rename (flaky under the new
+   concurrency test, now 6/6 runs).
 
 ## Traps already paid for
 

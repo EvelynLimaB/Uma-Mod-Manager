@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
             | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
-            | "inspect" | "update" | "updates" | "status" => command = argument,
+            | "inspect" | "update" | "updates" | "status" | "addons" => command = argument,
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--version" | "-V" => command = "version".to_string(),
             "--manager" => {
@@ -168,6 +168,35 @@ fn main() -> ExitCode {
                 if explain {
                     for line in umml_core::install_detect::explain() {
                         println!("  {line}");
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "addons" => match umml_core::ui_api::addons(&manager) {
+            Ok(report) => {
+                if json {
+                    println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else if !report.found {
+                    println!("game not found");
+                } else {
+                    if report.addons.is_empty() {
+                        println!("addons: none found");
+                    }
+                    for addon in report.addons {
+                        println!(
+                            "  {} ({}): {}",
+                            addon.name,
+                            addon.kind,
+                            addon.markers.join(", ")
+                        );
+                    }
+                    for note in report.notes {
+                        println!("  note: {note}");
                     }
                 }
                 ExitCode::SUCCESS
@@ -1191,6 +1220,8 @@ Usage
 
 Commands
   detect                 Find the game and record its paths
+  addons                 List add-ons found in the game folder
+                         (read-only, never touched by the manager)
   launch                 Start the game (through Steam when it knows the app id)
   install <id|name>      Download from the catalogue, import, prepare, enable
   update <path|id>       Replace an installed mod atomically: prepare the new version
