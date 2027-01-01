@@ -396,6 +396,13 @@ as an alternative. Both assets and their SHA-256 lines are published by
    `stale-prepared` and the report cache key. Health and plan reuse the fingerprint
    from the open metadata handle, falling back to a separate fingerprint read
    if opening metadata fails. Plan also uses that handle for asset labels.
+   **`rust-v0.2.12`**: the window uses a race-day theme inspired by Umamusume:
+   cream/racing green/pink/gold in Light, deep green in Dark, and black/white
+   High contrast. `--warn`, `--danger` and `--line-strong` are defined per theme;
+   text pairs stay above 4.5:1 and control outlines above 3:1. The window gains
+   a live System option (`prefers-color-scheme`), 12 px badges/help text and
+   17 px section headings; Tk Light status colours were aligned to the same
+   contrast floor.
 
 ## Traps already paid for
 
