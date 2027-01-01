@@ -62,6 +62,7 @@ impl fmt::Display for MetaError {
             ),
             Self::Open(detail) => write!(formatter, "could not open the metadata: {detail}"),
             Self::Query(detail) => write!(formatter, "metadata query failed: {detail}"),
+            Self::Io(detail) => write!(formatter, "metadata file error: {detail}"),
         }
     }
 }
@@ -75,6 +76,8 @@ pub enum MetaError {
     StaleKey(String),
     Open(String),
     Query(String),
+    /// The metadata file could not be read to fingerprint it.
+    Io(String),
 }
 
 /// Global metadata key, as published by the community tools on 2026-12-08.
@@ -140,10 +143,16 @@ impl MetadataEntry {
 
 pub struct Metadata {
     handle: *mut c_void,
+    /// sha256 of the file this handle was opened from; the same notion of game
+    /// version that `DeploymentScope` uses. Kept in memory so a later patch is
+    /// never accepted as the version a prepare was built against.
+    fingerprint: String,
 }
 
 impl Metadata {
     pub fn open(path: &Path, key: &MetadataKey) -> Result<Self, MetaError> {
+        let fingerprint = crate::safety::sha256_file(path)
+            .map_err(|error| MetaError::Io(error.to_string()))?;
         // SQLite URIs want forward slashes on Windows.
         let path_text = path.to_string_lossy().replace('\\', "/");
         // The reference build often records a decrypted copy as the metadata path.
@@ -175,7 +184,10 @@ impl Metadata {
                 MetaError::Open(detail)
             });
         }
-        let metadata = Self { handle };
+        let metadata = Self {
+            handle,
+            fingerprint,
+        };
         // Opening may succeed even with a wrong key for some ciphers; force a read
         // so a stale key is reported as such, not as a query failure.
         match metadata.scalar("select count(*) from a") {
@@ -185,6 +197,11 @@ impl Metadata {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// sha256 of the metadata file this handle was opened from.
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
     }
 
     /// Look one asset path up. `None` means the path is not in this game version.
@@ -391,6 +408,57 @@ mod tests {
 
     const CURRENT_GLOBAL_KEY: &str =
         "c753a5e8f5f78294f7fef57df4a14ffbf9a896cea1d4e09947e0d904e7fde8eaf0";
+
+    extern "C" {
+        fn sqlite3_open(filename: *const c_char, db: *mut *mut c_void) -> c_int;
+        fn sqlite3_exec(
+            db: *mut c_void,
+            sql: *const c_char,
+            callback: *const c_void,
+            argument: *mut c_void,
+            error: *mut *mut c_char,
+        ) -> c_int;
+        fn sqlite3_close(db: *mut c_void) -> c_int;
+    }
+
+    /// A plain (unencrypted) database with the one table `Metadata::open` reads.
+    fn create_plain_database(path: &Path) {
+        let text = CString::new(path.to_string_lossy().replace('\\', "/")).expect("path");
+        let mut handle: *mut c_void = ptr::null_mut();
+        let opened = unsafe { sqlite3_open(text.as_ptr(), &mut handle) };
+        assert_eq!(opened, SQLITE_OK, "open plain database");
+        let sql = CString::new(
+            "create table a (n text, h text, e integer); \
+             insert into a values ('asset', 'bundle', 0);",
+        )
+        .expect("sql");
+        let code = unsafe {
+            sqlite3_exec(
+                handle,
+                sql.as_ptr(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        unsafe { sqlite3_close(handle) };
+        assert_eq!(code, SQLITE_OK, "create table a");
+    }
+
+    #[test]
+    fn fingerprints_the_opened_metadata_file() {
+        let path =
+            std::env::temp_dir().join(format!("umml-fingerprint-{}.db", std::process::id()));
+        let _ = fs::remove_file(&path);
+        create_plain_database(&path);
+        let key = MetadataKey::parse(CURRENT_GLOBAL_KEY).expect("key");
+        let metadata = Metadata::open(&path, &key).expect("open plain database");
+        assert_eq!(
+            metadata.fingerprint(),
+            crate::safety::sha256_file(&path).expect("hash")
+        );
+        let _ = fs::remove_file(&path);
+    }
 
     #[test]
     fn accepts_a_hex_key() {

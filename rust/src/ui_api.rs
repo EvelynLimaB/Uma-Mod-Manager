@@ -85,6 +85,9 @@ pub struct ModRow {
     pub enabled: bool,
     /// Another enabled mod writes to one of the same targets.
     pub conflict: bool,
+    /// Prepared output whose receipt no longer matches its inputs: it exists, but
+    /// needs to be prepared again before it can be trusted.
+    pub stale: bool,
     /// Bytes used by the sources and the prepared targets.
     pub bytes: u64,
 }
@@ -148,28 +151,38 @@ pub fn library_summary(manager: &Path, requested: Option<&str>) -> Result<Librar
         .cloned()
         .collect();
 
+    // Hashing the metadata once is cheap; verifying a record hashes its source
+    // tree and reads its receipt, so this runs per record on every summary. That
+    // is the price of "ready" meaning "matches the current inputs" instead of
+    // "the bytes were once written".
+    let metadata_fp = metadata_fingerprint(manager);
     let mods: Vec<ModRow> = records
         .iter()
-        .map(|record| ModRow {
-            id: record.id.clone(),
-            name: record.name.clone(),
-            version: record.version.clone(),
-            source: record
-                .source
-                .as_ref()
-                .map(|source| source.provider.clone())
-                .filter(|provider| !provider.is_empty())
-                .unwrap_or_else(|| "local".to_string()),
-            submission: record.source.as_ref().and_then(|source| source.submission),
-            state: if record.files.is_empty() || record.prepared_path.is_empty() {
-                "needs prepare".to_string()
-            } else {
-                "ready".to_string()
-            },
-            enabled: enabled.iter().any(|id| id == &record.id),
-            conflict: conflicts.contains(&record.id),
-            bytes: directory_size(&manager.join("sources").join(&record.id))
-                + directory_size(&manager.join("prepared").join(&record.id)),
+        .map(|record| {
+            let prepared = !record.files.is_empty() && !record.prepared_path.is_empty();
+            let stale = prepared && verify_record(record, metadata_fp.as_deref()).is_err();
+            ModRow {
+                id: record.id.clone(),
+                name: record.name.clone(),
+                version: record.version.clone(),
+                source: record
+                    .source
+                    .as_ref()
+                    .map(|source| source.provider.clone())
+                    .filter(|provider| !provider.is_empty())
+                    .unwrap_or_else(|| "local".to_string()),
+                submission: record.source.as_ref().and_then(|source| source.submission),
+                state: if prepared && !stale {
+                    "ready".to_string()
+                } else {
+                    "needs prepare".to_string()
+                },
+                enabled: enabled.iter().any(|id| id == &record.id),
+                conflict: conflicts.contains(&record.id),
+                stale,
+                bytes: directory_size(&manager.join("sources").join(&record.id))
+                    + directory_size(&manager.join("prepared").join(&record.id)),
+            }
         })
         .collect();
     let total_bytes = mods.iter().map(|mod_row| mod_row.bytes).sum();
@@ -248,11 +261,70 @@ pub struct LaunchReport {
     pub exe: String,
     pub via: String,
     pub started: bool,
+    pub preflight: crate::preflight::PreflightReport,
+    pub blocked: bool,
+}
+
+/// The asset folder: the recorded `dat_path`, or the one implied by the game folder.
+fn active_dat(manager: &Path) -> Option<PathBuf> {
+    if let Ok(settings) = settings_get(manager) {
+        if let Some(dat) = settings.get("dat_path").and_then(Value::as_str) {
+            let dat = PathBuf::from(dat);
+            if dat.is_dir() {
+                return Some(dat);
+            }
+        }
+    }
+    game_root(manager)
+        .map(|game| {
+            game.join("UmamusumePrettyDerby_Data")
+                .join("Persistent")
+                .join("dat")
+        })
+        .filter(|dat| dat.is_dir())
+}
+
+/// Re-check active targets against active.json. Read-only.
+pub fn preflight(manager: &Path) -> Result<crate::preflight::PreflightReport, UiError> {
+    // No active.json is "nothing recorded", not an error: the manager owns no file.
+    let active = crate::claims::read_active(manager).unwrap_or_default();
+    if active.is_empty() {
+        return Ok(crate::preflight::PreflightReport::default());
+    }
+    let dat = active_dat(manager).ok_or_else(|| {
+        UiError::Invalid(
+            "the asset folder is not known; run detect or set the paths in Settings.".to_string(),
+        )
+    })?;
+    Ok(crate::preflight::check(&dat, &active))
+}
+
+/// Read-only health diagnosis of every installed mod (enabled or not).
+pub fn health(manager: &Path) -> Result<crate::health::HealthReport, UiError> {
+    let records = claims::load_records(manager).unwrap_or_default();
+    let profiles = claims::load_profiles(manager).unwrap_or_default();
+    let metadata = open_metadata(manager, None).ok();
+    let fingerprint = metadata_fingerprint(manager).unwrap_or_default();
+    let game = game_root(manager);
+    Ok(crate::health::diagnose(
+        &records,
+        &profiles,
+        metadata.as_ref(),
+        &fingerprint,
+        game.as_deref(),
+    ))
 }
 
 /// Launch the game, the way a manager should: through Steam when the app id is
 /// known, so the overlay and DRM see a normal launch.
 pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
+    launch_with(manager, dry_run, false)
+}
+
+/// Launch unless an active file changed outside the manager and the user did not
+/// insist with `anyway`. Nothing is restored or overwritten here: the check is
+/// read-only and the decision stays with the player.
+pub fn launch_with(manager: &Path, dry_run: bool, anyway: bool) -> Result<LaunchReport, UiError> {
     if game_running()? {
         return Err(UiError::Invalid("the game is already running".to_string()));
     }
@@ -266,7 +338,13 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
     let app_id = crate::install_detect::steam_app_id(&game);
     let via = if app_id.is_some() { "steam" } else { "exe" };
 
-    if !dry_run {
+    // Drifted files mean the game no longer holds what the manager believes it
+    // wrote; starting anyway would hide that from the user.
+    let report = preflight(manager)?;
+    let blocked = !report.clean && !anyway;
+    let start = !dry_run && !blocked;
+
+    if start {
         match &app_id {
             Some(id) => {
                 crate::safety::quiet_command("cmd")
@@ -285,7 +363,9 @@ pub fn launch(manager: &Path, dry_run: bool) -> Result<LaunchReport, UiError> {
         app_id,
         exe: exe.to_string_lossy().into_owned(),
         via: via.to_string(),
-        started: !dry_run,
+        started: start,
+        preflight: report,
+        blocked,
     })
 }
 
@@ -1019,8 +1099,70 @@ impl From<Resolution> for PlanView {
 /// The Conflicts screen: what would be installed, and what blocks it.
 pub fn plan(manager: &Path, profile: &str, region: &str) -> Result<PlanView, UiError> {
     let mut view: PlanView = claims::resolve(manager, profile, region)?.into();
+    add_stale_blockers(manager, &view.profile, &mut view.blockers);
     enrich_assets(manager, &mut view);
     Ok(view)
+}
+
+/// The metadata file's sha256, located the same way `open_metadata` locates it.
+fn metadata_fingerprint(manager: &Path) -> Option<String> {
+    let settings = settings_get(manager).unwrap_or_else(|_| json!({}));
+    let path = settings
+        .get("meta_path")
+        .and_then(|value| value.as_str())
+        .map(PathBuf::from)
+        .or_else(|| {
+            settings
+                .get("dat_path")
+                .and_then(|value| value.as_str())
+                .map(Path::new)
+                .and_then(|dat| dat.parent())
+                .map(|parent| parent.join("meta"))
+        })
+        .filter(|path| path.is_file())?;
+    crate::safety::sha256_file(&path).ok()
+}
+
+/// Verify one record's prepared receipt against the current metadata fingerprint.
+fn verify_record(record: &claims::Record, metadata_fp: Option<&str>) -> Result<(), String> {
+    match metadata_fp {
+        Some(fingerprint) => crate::receipt::verify_prepared(
+            &record.prepared_path,
+            &record.source_path,
+            &record.id,
+            &record.version,
+            &record.files,
+            fingerprint,
+        ),
+        None => Err("metadata database unknown".to_string()),
+    }
+}
+
+/// Prepared mods enabled by `profile` that no longer match their inputs block it,
+/// because `apply` would refuse them anyway and the reason belongs in the plan.
+fn add_stale_blockers(manager: &Path, profile: &str, blockers: &mut Vec<String>) {
+    let records = claims::load_records(manager).unwrap_or_default();
+    let profiles = claims::load_profiles(manager).unwrap_or_default();
+    let Some(selected) = profiles.iter().find(|item| item.name == profile) else {
+        return;
+    };
+    let metadata_fp = metadata_fingerprint(manager);
+    for mod_id in &selected.enabled {
+        let Some(record) = records.iter().find(|item| &item.id == mod_id) else {
+            continue;
+        };
+        if record.files.is_empty() || record.prepared_path.is_empty() {
+            continue;
+        }
+        if let Err(reason) = verify_record(record, metadata_fp.as_deref()) {
+            blockers.push(format!(
+                "{}: prepared output is stale ({reason}); run prepare",
+                record.id
+            ));
+        }
+    }
+    blockers.sort();
+    blockers.dedup();
 }
 
 /// Name the game asset behind each target, when the metadata can be read.
@@ -1767,6 +1909,49 @@ mod tests {
         }
     }
 
+    /// Lay out a mod whose source, prepared artifact and receipt all match the
+    /// current metadata bytes. Returns the source path, prepared path and the
+    /// `files` map the registry record must carry.
+    fn write_prepared_mod(
+        layout: &Layout,
+        id: &str,
+        version: &str,
+        metadata: &[u8],
+    ) -> (std::path::PathBuf, std::path::PathBuf, Value) {
+        let meta = layout.root.join("meta");
+        fs::write(&meta, metadata).expect("metadata");
+        fs::write(
+            layout.root.join("settings.json"),
+            json!({"meta_path": meta.to_string_lossy()}).to_string(),
+        )
+        .expect("settings");
+
+        let source = layout.root.join("sources").join(id).join(version);
+        fs::create_dir_all(&source).expect("source");
+        fs::write(source.join("payload.bin"), b"source bytes").expect("source file");
+
+        let prepared = layout.root.join("prepared").join(id).join(version);
+        let artifact = prepared.join("dd").join("target");
+        fs::create_dir_all(artifact.parent().expect("parent")).expect("prepared");
+        fs::write(&artifact, b"prepared bytes").expect("artifact");
+        let digest = crate::safety::sha256_file(&artifact).expect("digest");
+        let files = json!({ "dd/target": digest.clone() });
+        let map: std::collections::BTreeMap<String, String> =
+            [("dd/target".to_string(), digest)].into_iter().collect();
+        let receipt = crate::receipt::PreparedReceipt {
+            schema: crate::receipt::SCHEMA,
+            mod_id: id.to_string(),
+            version: version.to_string(),
+            source_sha256: crate::receipt::source_sha256(&source).expect("source digest"),
+            metadata_fingerprint: crate::safety::sha256_file(&meta).expect("meta digest"),
+            rule_revision: crate::receipt::PREPARE_REVISION,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            files: map,
+        };
+        crate::receipt::write(&prepared, &receipt).expect("receipt");
+        (source, prepared, files)
+    }
+
     #[test]
     fn a_recorded_dat_path_is_enough_to_say_the_game_is_configured() {
         let layout = Layout::new("recorded-dat");
@@ -2121,10 +2306,14 @@ mod tests {
     #[test]
     fn summarises_the_library() {
         let layout = Layout::new("summary");
+        let (source, prepared, files) = write_prepared_mod(&layout, "a", "1", b"metadata-v1");
         let mods = json!({
             "version": 2,
             "mods": [
-                {"id": "a", "name": "Ready", "version": "1", "prepared_path": "C:/x", "files": {"dd/a": "aa"}},
+                {"id": "a", "name": "Ready", "version": "1",
+                 "source_path": source.to_string_lossy(),
+                 "prepared_path": prepared.to_string_lossy(),
+                 "files": files},
                 {"id": "b", "name": "Unprepared", "version": "2", "prepared_path": "", "files": {}}
             ]
         });
@@ -2137,13 +2326,66 @@ mod tests {
         assert_eq!(summary.profile, "Default");
         assert_eq!(summary.mods.len(), 2);
         assert_eq!(summary.mods[0].state, "ready");
+        assert!(!summary.mods[0].stale);
         assert_eq!(summary.mods[1].state, "needs prepare");
+        assert!(!summary.mods[1].stale);
         assert!(summary.mods[0].enabled, "Default enables a");
         assert!(!summary.mods[1].enabled, "Default does not enable b");
 
         // A different profile has its own selection.
         let vanilla = library_summary(&layout.root, Some("Vanilla")).expect("summary");
         assert!(vanilla.mods.iter().all(|row| !row.enabled));
+    }
+
+    #[test]
+    fn a_prepared_mod_goes_stale_when_its_inputs_change() {
+        let layout = Layout::new("stale");
+        let (source, prepared, files) = write_prepared_mod(&layout, "a", "1", b"metadata-v1");
+        fs::write(
+            layout.root.join("mods.json"),
+            json!({
+                "version": 2,
+                "mods": [{
+                    "id": "a", "name": "A", "version": "1",
+                    "source_path": source.to_string_lossy(),
+                    "prepared_path": prepared.to_string_lossy(),
+                    "files": files
+                }]
+            })
+            .to_string(),
+        )
+        .expect("mods");
+        fs::write(
+            layout.root.join("profiles.json"),
+            json!({"version": 2, "profiles": [{"name": "On", "enabled": ["a"]}]}).to_string(),
+        )
+        .expect("profiles");
+
+        let summary = library_summary(&layout.root, None).expect("summary");
+        assert_eq!(summary.mods[0].state, "ready");
+        assert!(!summary.mods[0].stale);
+
+        // A patch changes the metadata the package was prepared against.
+        fs::write(layout.root.join("meta"), b"metadata-v2").expect("patch metadata");
+        let summary = library_summary(&layout.root, None).expect("summary");
+        assert_eq!(summary.mods[0].state, "needs prepare");
+        assert!(summary.mods[0].stale);
+
+        // Metadata back to the old bytes, but the source package changed.
+        fs::write(layout.root.join("meta"), b"metadata-v1").expect("restore metadata");
+        fs::write(source.join("payload.bin"), b"edited source").expect("edit source");
+        let summary = library_summary(&layout.root, None).expect("summary");
+        assert_eq!(summary.mods[0].state, "needs prepare");
+        assert!(summary.mods[0].stale);
+
+        let plan = plan(&layout.root, "On", "").expect("plan");
+        assert!(
+            plan.blockers
+                .iter()
+                .any(|item| item.contains("prepared output is stale")),
+            "{:?}",
+            plan.blockers
+        );
     }
 
     #[test]
@@ -2208,10 +2450,15 @@ mod tests {
     #[test]
     fn plans_a_profile() {
         let layout = Layout::new("plan");
+        let (source, prepared, files) = write_prepared_mod(&layout, "a", "1", b"metadata-v1");
         let mods = json!({
             "version": 2,
-            "mods": [{"id": "a", "name": "Ready", "version": "1", "prepared_path": "C:/x",
-                      "files": {"dd/a": "79d9cd726d03ccab8bbcf7ad591f69fcf99c8895e834a82d1153615e950d0511"}}]
+            "mods": [{
+                "id": "a", "name": "Ready", "version": "1",
+                "source_path": source.to_string_lossy(),
+                "prepared_path": prepared.to_string_lossy(),
+                "files": files
+            }]
         });
         let profiles = json!({"version": 2, "profiles": [{"name": "On", "enabled": ["a"]}]});
         fs::write(layout.root.join("mods.json"), mods.to_string()).expect("mods");
@@ -2219,7 +2466,7 @@ mod tests {
 
         let plan = plan(&layout.root, "On", "").expect("plan");
         assert_eq!(plan.claims.len(), 1);
-        assert!(plan.blockers.is_empty());
+        assert!(plan.blockers.is_empty(), "{:?}", plan.blockers);
         assert_eq!(plan.claims[0].mod_id, "a");
     }
 

@@ -41,6 +41,8 @@ pub enum ApplyError {
     Blocked(String),
     /// Another apply or restore is already running on this library.
     Busy(String),
+    /// A prepared output no longer matches the inputs its receipt recorded.
+    StalePrepared { mod_id: String, reason: String },
 }
 
 impl fmt::Display for ApplyError {
@@ -51,6 +53,10 @@ impl fmt::Display for ApplyError {
             Self::Baseline(message) => formatter.write_str(message),
             Self::Blocked(message) => write!(formatter, "profile is blocked: {message}"),
             Self::Busy(message) => formatter.write_str(message),
+            Self::StalePrepared { mod_id, reason } => write!(
+                formatter,
+                "{mod_id}: prepared output is stale ({reason}); run prepare"
+            ),
         }
     }
 }
@@ -385,6 +391,33 @@ pub fn apply_claims(
     let scope = crate::scope::DeploymentScope::current(dat, metadata)?;
     let target = scope.target().clone();
 
+    // A prepared output that no longer matches its receipt is refused before
+    // anything is written: installing stale bytes is worse than refusing.
+    // Restore with no claims needs no library, so only load it when there is one.
+    if !resolution.claims.is_empty() {
+        let records = crate::claims::load_records(manager)?;
+        for claim in resolution.claims.values() {
+            let Some(record) = records.iter().find(|item| item.id == claim.mod_id) else {
+                return Err(ApplyError::StalePrepared {
+                    mod_id: claim.mod_id.clone(),
+                    reason: "mod is missing from the library".to_string(),
+                });
+            };
+            crate::receipt::verify_prepared(
+                &record.prepared_path,
+                &record.source_path,
+                &record.id,
+                &record.version,
+                &record.files,
+                scope.metadata().as_str(),
+            )
+            .map_err(|reason| ApplyError::StalePrepared {
+                mod_id: record.id.clone(),
+                reason,
+            })?;
+        }
+    }
+
     // One writer at a time: the UI and the CLI can both be open, and a double
     // click must not interleave two transactions over the same files.
     let _guard = crate::safety::AdvisoryLock::acquire(&manager.join("locks").join("apply.lock"))?;
@@ -611,6 +644,24 @@ mod claims_tests {
         fs::write(&file, payload).expect("prepared file");
         let digest = sha256_file(&file).expect("hash");
 
+        let source = layout.root.join("sources").join("m1").join("1");
+        fs::create_dir_all(&source).expect("source");
+        fs::write(source.join("payload.bundle"), b"source bytes").expect("source file");
+        let files: BTreeMap<String, String> = [("dd/recover".to_string(), digest.clone())]
+            .into_iter()
+            .collect();
+        let receipt = crate::receipt::PreparedReceipt {
+            schema: crate::receipt::SCHEMA,
+            mod_id: "m1".to_string(),
+            version: "1".to_string(),
+            source_sha256: crate::receipt::source_sha256(&source).expect("source digest"),
+            metadata_fingerprint: sha256_file(&layout.meta).expect("metadata digest"),
+            rule_revision: crate::receipt::PREPARE_REVISION,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            files,
+        };
+        crate::receipt::write(&prepared, &receipt).expect("receipt");
+
         fs::write(
             layout.manager.join("mods.json"),
             json!({
@@ -620,6 +671,7 @@ mod claims_tests {
                     "name": "Test mod",
                     "version": "1",
                     "regions": ["global"],
+                    "source_path": source.to_string_lossy(),
                     "prepared_path": prepared.to_string_lossy(),
                     "files": { "dd/recover": digest }
                 }]
@@ -701,6 +753,38 @@ mod claims_tests {
         assert!(
             error.to_string().contains("prepared asset changed"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_stale_prepared_output_without_touching_the_target() {
+        let layout = Layout::new("stale");
+        let target = layout.dat.join("dd").join("recover");
+        fs::create_dir_all(target.parent().expect("parent")).expect("dat");
+        fs::write(&target, b"vanilla").expect("vanilla");
+        install_library(&layout, b"mod-bytes");
+        // A game patch lands after the mod was prepared.
+        fs::write(&layout.meta, b"metadata-v2-after-patch").expect("patch metadata");
+
+        let on = claims::resolve(&layout.manager, "On", "").expect("resolve");
+        let error = apply_claims(&layout.manager, &layout.dat, &layout.meta, &on)
+            .expect_err("stale output must be refused");
+        assert!(
+            matches!(error, ApplyError::StalePrepared { .. }),
+            "got {error:?}"
+        );
+        assert!(
+            error.to_string().contains("prepared output is stale"),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target"),
+            b"vanilla",
+            "a refused apply must not write anything"
+        );
+        assert!(
+            !layout.manager.join("transactions").exists(),
+            "no transaction may be started for a stale mod"
         );
     }
 

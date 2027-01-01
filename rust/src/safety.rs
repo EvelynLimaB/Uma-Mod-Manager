@@ -50,8 +50,15 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
 ///
 /// `MoveFileEx` with `MOVEFILE_REPLACE_EXISTING` fails with access denied while
 /// another thread of this process (or a scanner) still has the destination open
-/// during its own rename. The retry is short and bounded; the write is idempotent.
+/// during its own rename. One rename at a time inside this process plus a short
+/// bounded retry covers the cross-process and scanner cases.
 fn replace_with_retry(temporary: &Path, path: &Path) -> io::Result<()> {
+    // Serialising the commit costs nothing and stops eight writers from starving
+    // each other past the retry budget; cross-process races still go to the retry.
+    static RENAME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = RENAME_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut delay = std::time::Duration::from_millis(5);
     let mut attempt = 0u32;
     loop {

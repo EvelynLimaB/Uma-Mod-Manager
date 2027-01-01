@@ -30,6 +30,7 @@ fn main() -> ExitCode {
     let mut region = String::new();
     let mut json = false;
     let mut dry_run = false;
+    let mut anyway = false;
     let mut explain = false;
     let mut settings_patch: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     let mut page: u32 = 1;
@@ -43,7 +44,10 @@ fn main() -> ExitCode {
             "plan" | "apply" | "import" | "prepare" | "selftest" | "discover" | "install"
             | "usage" | "delete" | "clean" | "detect" | "enable" | "disable" | "profile"
             | "info" | "adopt" | "launch" | "restore" | "files" | "settings" | "check"
-            | "inspect" | "update" | "updates" | "status" | "addons" => command = argument,
+            | "inspect" | "update" | "updates" | "status" | "addons" | "preflight"
+            | "health" => {
+                command = argument
+            }
             "help" | "--help" | "-h" => command = "help".to_string(),
             "--version" | "-V" => command = "version".to_string(),
             "--manager" => {
@@ -76,6 +80,7 @@ fn main() -> ExitCode {
             }
             "--json" => json = true,
             "--dry-run" => dry_run = true,
+            "--anyway" => anyway = true,
             "--explain" => explain = true,
             "--dat-path" | "--meta-path" | "--meta-key" | "--theme" => {
                 index += 1;
@@ -121,10 +126,18 @@ fn main() -> ExitCode {
             println!("umml {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        "launch" => match umml_core::ui_api::launch(&manager, dry_run) {
+        "launch" => match umml_core::ui_api::launch_with(&manager, dry_run, anyway) {
             Ok(report) => {
                 if json {
                     println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else if report.blocked {
+                    println!(
+                        "blocked: {} active file(s) changed outside the manager; restore them, re-apply, or pass --anyway",
+                        report.preflight.drifted.len()
+                    );
+                    for drift in &report.preflight.drifted {
+                        println!("  {}: {}", drift.state, drift.path);
+                    }
                 } else if report.started {
                     println!(
                         "launching via {}{}",
@@ -146,6 +159,80 @@ fn main() -> ExitCode {
                             .unwrap_or_default(),
                         report.exe
                     );
+                    for drift in &report.preflight.drifted {
+                        println!("  {}: {}", drift.state, drift.path);
+                    }
+                }
+                if report.blocked {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                }
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "preflight" => match umml_core::ui_api::preflight(&manager) {
+            Ok(report) => {
+                if json {
+                    println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else if report.clean {
+                    println!("preflight: clean ({} active target(s))", report.checked);
+                } else {
+                    println!(
+                        "preflight: {} of {} active target(s) changed outside the manager",
+                        report.drifted.len(),
+                        report.checked
+                    );
+                    for drift in &report.drifted {
+                        println!("  {}: {}", drift.state, drift.path);
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        "health" => match umml_core::ui_api::health(&manager) {
+            Ok(report) => {
+                if json {
+                    println!("{}", serde_json::to_string(&report).unwrap_or_default());
+                } else {
+                    let findings: usize = report.mods.iter().map(|item| item.findings.len()).sum();
+                    let covered = report.not_covered.len();
+                    let count = report.mods.len();
+                    if findings == 0 && covered == 0 {
+                        println!("health: no issues in {count} mod(s)");
+                    } else {
+                        println!(
+                            "health: {findings} finding(s), {covered} not covered, {count} mod(s)"
+                        );
+                        for item in &report.mods {
+                            for finding in &item.findings {
+                                println!(
+                                    "  {} [{}@{}] {}: {}",
+                                    item.mod_id,
+                                    finding.rule_id,
+                                    finding.rule_revision,
+                                    finding.symptom,
+                                    finding.evidence
+                                );
+                            }
+                        }
+                        for entry in &report.not_covered {
+                            println!(
+                                "  not covered: {} {} ({}): {}",
+                                entry.mod_id,
+                                entry.target.as_deref().unwrap_or("-"),
+                                entry.rule_id,
+                                entry.reason
+                            );
+                        }
+                    }
                 }
                 ExitCode::SUCCESS
             }
@@ -444,17 +531,33 @@ fn main() -> ExitCode {
             let active_targets = umml_core::claims::read_active(&manager)
                 .map(|active| active.len())
                 .unwrap_or(0);
+            let drifted_targets = umml_core::ui_api::preflight(&manager)
+                .map(|report| report.drifted.len())
+                .unwrap_or(0);
+            let stale_mods = umml_core::ui_api::library_summary(&manager, None)
+                .map(|summary| summary.mods.iter().filter(|row| row.stale).count())
+                .unwrap_or(0);
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"running": running, "active_targets": active_targets})
+                    serde_json::json!({
+                        "running": running,
+                        "active_targets": active_targets,
+                        "drifted_targets": drifted_targets,
+                        "stale_mods": stale_mods
+                    })
                 );
             } else {
-                println!(
+                let line = format!(
                     "game {} | {} file(s) written by this manager",
                     if running { "running" } else { "closed" },
                     active_targets
                 );
+                if stale_mods > 0 {
+                    println!("{line}, {stale_mods} stale");
+                } else {
+                    println!("{line}");
+                }
             }
             ExitCode::SUCCESS
         }
@@ -1223,6 +1326,8 @@ Commands
   addons                 List add-ons found in the game folder
                          (read-only, never touched by the manager)
   launch                 Start the game (through Steam when it knows the app id)
+  preflight              Check that active game files still match active.json (read-only)
+  health                 Read-only diagnosis of every installed mod (enabled or disabled)
   install <id|name>      Download from the catalogue, import, prepare, enable
   update <path|id>       Replace an installed mod atomically: prepare the new version
                          beside the old one and switch only when it succeeds
@@ -1261,6 +1366,7 @@ Options
   --meta-key <hex>    settings: record the metadata key
   --theme <name>      settings: dark, light or high-contrast
   --dry-run         launch only: say how it would start the game, do not start it
+  --anyway          launch: start even if active files changed outside the manager
   --dat <path>      Asset archive, apply only
   --meta <path>     Metadata database, apply only
   --key <hex>       Metadata key, apply only; normally found automatically

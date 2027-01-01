@@ -157,6 +157,28 @@ pub fn prepare_mod(
         });
     }
 
+    // The receipt names the inputs that produced these bytes. It is written
+    // before the registry entry points at them, so a record never claims a
+    // prepared output with no proof of what it was derived from.
+    let receipt_files: std::collections::BTreeMap<String, String> = files
+        .iter()
+        .filter_map(|(target, sha)| {
+            sha.as_str()
+                .map(|value| (target.clone(), value.to_string()))
+        })
+        .collect();
+    let receipt = crate::receipt::PreparedReceipt {
+        schema: crate::receipt::SCHEMA,
+        mod_id: mod_id.to_string(),
+        version: version.clone(),
+        source_sha256: crate::receipt::source_sha256(&source_path)?,
+        metadata_fingerprint: metadata.fingerprint().to_string(),
+        rule_revision: crate::receipt::PREPARE_REVISION,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        files: receipt_files,
+    };
+    crate::receipt::write(&prepared_root, &receipt)?;
+
     let records = registry
         .get_mut("mods")
         .and_then(Value::as_array_mut)
@@ -332,6 +354,30 @@ mod tests {
                 .as_str()
                 .map(str::len),
             Some(64)
+        );
+
+        let files: std::collections::BTreeMap<String, String> = updated["mods"][0]["files"]
+            .as_object()
+            .expect("files")
+            .iter()
+            .map(|(target, sha)| {
+                (
+                    target.clone(),
+                    sha.as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        let receipt = crate::receipt::read(&root.join("prepared/m/1")).expect("receipt");
+        assert!(
+            crate::receipt::is_current(
+                &receipt,
+                "m",
+                "1",
+                &crate::receipt::source_sha256(&source_dir).expect("source digest"),
+                metadata.fingerprint(),
+                &files,
+            ),
+            "the receipt must describe the inputs that produced the prepared files"
         );
 
         let _ = fs::remove_dir_all(&root);

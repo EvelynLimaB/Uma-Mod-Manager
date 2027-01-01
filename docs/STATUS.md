@@ -379,6 +379,18 @@ as an alternative. Both assets and their SHA-256 lines are published by
    byte-identical. `atomic_write`/`atomic_copy_file` retry a Windows `MoveFileEx` that
    fails with access denied while another thread is mid-rename (flaky under the new
    concurrency test, now 6/6 runs).
+   **And by `rust-v0.2.10`**: three read-only gates. (1) Launch preflight: before the
+   Steam launch, every path in `active.json` is re-hashed against `dat/` (`umml preflight`,
+   `umml launch --anyway`, `status.drifted_targets`); drift blocks the launch once and the
+   second Play is the user's consent. (2) Prepared-mod receipt: `prepare` writes
+   `receipt.json` (source tree hash, metadata fingerprint, prepare revision, files);
+   `library_summary`, `plan` and `apply` treat a missing/mismatched receipt as stale
+   ("needs prepare"), so a game patch invalidates old prepared outputs instead of
+   installing them silently; `status.stale_mods` counts them. (3) Mod health:
+   `health::diagnose` runs versioned rules (`stale-prepared@1`, `missing-target@1`)
+   over every installed mod, enabled or not, with `Finding`/`NotCovered` separated and a
+   `cache_key` over inputs; `umml health [--json]`. Mods prepared before 0.2.10 show
+   `needs prepare` once until re-prepared.
 
 ## Traps already paid for
 

@@ -126,8 +126,11 @@ pub fn handle(manager: &Path, body: &str) -> String {
         }
         "launch" => {
             let dry_run = args.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
-            reply(id, ui_api::launch(manager, dry_run))
+            let anyway = args.get("anyway").and_then(Value::as_bool).unwrap_or(false);
+            reply(id, ui_api::launch_with(manager, dry_run, anyway))
         }
+        "preflight" => reply(id, ui_api::preflight(manager)),
+        "health" => reply(id, ui_api::health(manager)),
         "remove" => {
             let mod_id = text_arg(&args, "id");
             match ui_api::remove(manager, mod_id) {
@@ -174,6 +177,9 @@ pub fn handle(manager: &Path, body: &str) -> String {
             let active_targets = crate::claims::read_active(manager)
                 .map(|active| active.len())
                 .unwrap_or(0);
+            // No preflight here: the window polls status every few seconds and
+            // hashing every active target each time is not free. `umml status`
+            // and `umml preflight` report drift on demand.
             json!({
                 "id": id,
                 "ok": true,
