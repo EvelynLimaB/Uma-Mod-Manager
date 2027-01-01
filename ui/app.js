@@ -1015,6 +1015,19 @@ async function loadAddons() {
   list.hidden = false;
 }
 
+const themeSelect = document.getElementById("theme-select");
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme(theme) {
+  themeSelect.value = theme;
+  document.documentElement.dataset.theme =
+    theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
+}
+
+systemTheme.addEventListener("change", () => {
+  if (themeSelect.value === "system") applyTheme("system");
+});
+
 async function loadSettings() {
   const response = await call("settings_get");
   await loadAddons();
@@ -1024,18 +1037,15 @@ async function loadSettings() {
   if (settings.dat_path) document.getElementById("dat-path").value = settings.dat_path;
   if (settings.meta_path) document.getElementById("meta-path").value = settings.meta_path;
   if (settings.meta_key) document.getElementById("meta-key").value = settings.meta_key;
-  if (settings.theme) {
-    document.documentElement.dataset.theme = settings.theme;
-    document.getElementById("theme-select").value = settings.theme;
-  }
+  if (settings.theme) applyTheme(settings.theme);
   // NSFW is off unless the user turned it on; the setting is the source of truth.
   state.showNsfw = Boolean(settings.nsfw);
   document.getElementById("discover-nsfw").checked = state.showNsfw;
   if (settings.manager) document.getElementById("manager-path").value = settings.manager;
 }
 
-document.getElementById("theme-select").addEventListener("change", (event) => {
-  document.documentElement.dataset.theme = event.target.value;
+themeSelect.addEventListener("change", (event) => {
+  applyTheme(event.target.value);
   call("settings_set", { theme: event.target.value });
 });
 

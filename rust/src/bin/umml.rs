@@ -1364,7 +1364,7 @@ Options
   --dat-path <path>   settings: record the asset archive
   --meta-path <path>  settings: record the metadata database
   --meta-key <hex>    settings: record the metadata key
-  --theme <name>      settings: dark, light or high-contrast
+  --theme <name>      settings: dark, light, high-contrast or system
   --dry-run         launch only: say how it would start the game, do not start it
   --anyway          launch: start even if active files changed outside the manager
   --dat <path>      Asset archive, apply only

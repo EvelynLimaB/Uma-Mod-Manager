@@ -98,6 +98,23 @@ class ManagerThemeTests(unittest.TestCase):
                 )
                 self.assertEqual(palette_for_mode(palette.name), palette)
 
+    def test_light_status_colors_keep_contrast_on_their_surfaces(self):
+        palette = LIGHT_PALETTE
+        pairs = (
+            ("muted", palette.muted, palette.sidebar),
+            ("muted", palette.muted, palette.surface),
+            ("muted", palette.muted, palette.surface_alt),
+            ("muted", palette.muted, palette.surface_hover),
+            ("success", palette.success, palette.success_soft),
+            ("warning", palette.warning, palette.warning_soft),
+            ("secondary", palette.secondary, palette.surface_alt),
+        )
+        for role, foreground, background in pairs:
+            with self.subTest(role=role, background=background):
+                self.assertGreaterEqual(
+                    self._contrast_ratio(foreground, background), 4.5
+                )
+
     @classmethod
     def _contrast_ratio(cls, first: str, second: str) -> float:
         bright = max(cls._luminance(first), cls._luminance(second))

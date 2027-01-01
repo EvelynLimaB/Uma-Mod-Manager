@@ -2612,14 +2612,16 @@ mod tests {
     }
 
     #[test]
-    fn settings_round_trip_keeps_the_metadata_key() {
+    fn settings_round_trip_keeps_the_metadata_key_and_theme() {
         let layout = Layout::new("settings");
+        settings_set(&layout.root, &json!({"theme": "system"})).expect("set");
         settings_set(&layout.root, &json!({"dat_path": "D:/dat"})).expect("set");
         settings_set(&layout.root, &json!({"meta_key": "abc"})).expect("set");
 
         let settings = settings_get(&layout.root).expect("get");
         assert_eq!(settings["dat_path"], json!("D:/dat"));
         assert_eq!(settings["meta_key"], json!("abc"));
+        assert_eq!(settings["theme"], json!("system"));
     }
 
     #[test]

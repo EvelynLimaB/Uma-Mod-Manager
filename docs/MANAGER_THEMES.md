@@ -1,6 +1,6 @@
 # UMML Manager themes
 
-UMML Manager provides three persistent appearance modes in **Settings → Appearance**:
+The Tk Manager provides three persistent appearance modes in **Settings → Appearance**:
 
 - **System** follows the current desktop preference and re-checks it while the Manager is open.
 - **Light** uses a warm race-day palette with cream surfaces, racing green actions, and pink accents.
@@ -8,7 +8,9 @@ UMML Manager provides three persistent appearance modes in **Settings → Appear
 
 The theme setting is stored in the existing Manager `settings.json` document. Saving installation settings does not remove or replace it because settings updates are merged.
 
-## System-theme detection
+The Rust webview offers the same three choices plus **High contrast**. Its System mode follows the webview's `prefers-color-scheme` preference live; explicit selections ignore desktop changes. On the webview, **Light** pairs cream panels with racing green, pink accents and gold warnings; **Dark** uses deep green panels with the same color roles.
+
+## Tk system-theme detection
 
 System mode resolves the desktop preference in this order:
 
