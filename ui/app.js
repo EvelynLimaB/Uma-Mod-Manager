@@ -1056,13 +1056,13 @@ document.getElementById("play").addEventListener("click", async () => {
     const drifted = (data.preflight && data.preflight.drifted) || [];
     const first = drifted[0] || { state: "changed", path: "" };
     resultText(
-      `launch blocked: ${drifted.length} active file(s) changed outside the manager (${first.state}: ${first.path}) - press Play again to launch anyway`
+      `launch blocked: ${drifted.length} active file(s) changed outside the manager (${first.state}: ${first.path}) — press Play again to launch anyway`
     );
     return;
   }
   state.launchAnyway = false;
   resultText(
-    `launching via ${data.via}${data.app_id ? ` (app ${data.app_id})` : ""} - the game takes a moment`
+    `launching via ${data.via}${data.app_id ? ` (app ${data.app_id})` : ""} — the game takes a moment`
   );
 });
 

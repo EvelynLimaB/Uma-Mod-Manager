@@ -391,6 +391,11 @@ as an alternative. Both assets and their SHA-256 lines are published by
    over every installed mod, enabled or not, with `Finding`/`NotCovered` separated and a
    `cache_key` over inputs; `umml health [--json]`. Mods prepared before 0.2.10 show
    `needs prepare` once until re-prepared.
+   **`rust-v0.2.11`**: apply verifies the prepared receipt once per
+   mod rather than once per target. Health shares each source tree hash between
+   `stale-prepared` and the report cache key. Health and plan reuse the fingerprint
+   from the open metadata handle, falling back to a separate fingerprint read
+   if opening metadata fails. Plan also uses that handle for asset labels.
 
 ## Traps already paid for
 

@@ -6,8 +6,8 @@
 //!
 //! Nothing here writes to the manager or to the game folder.
 //!
-//! Cost: `stale-prepared` and the cache key hash each mod's source tree, so a
-//! diagnosis reads every source file once. Callers that poll should cache by
+//! Cost: one hash of each mod's source tree per diagnosis, shared by the
+//! `stale-prepared` rule and the cache key. Callers that poll should cache by
 //! `HealthReport::cache_key`.
 
 use crate::claims::{ProfileRecord, Record};
@@ -84,7 +84,8 @@ pub struct Context<'a> {
     pub record: &'a Record,
     pub metadata: Option<&'a Metadata>,
     pub metadata_fingerprint: &'a str,
-    pub game: Option<&'a Path>,
+    /// sha256 of the mod's source tree, or `None` when it could not be read.
+    pub source_digest: Option<&'a str>,
 }
 
 pub const STALE_PREPARED_REVISION: u32 = 1;
@@ -111,7 +112,6 @@ pub fn diagnose(
     profiles: &[ProfileRecord],
     metadata: Option<&Metadata>,
     metadata_fingerprint: &str,
-    game: Option<&Path>,
 ) -> HealthReport {
     let rules: Vec<RuleInfo> = RULES
         .iter()
@@ -122,14 +122,20 @@ pub fn diagnose(
         })
         .collect();
 
+    // Hash each source tree once; the rule and the cache key both read the digest.
+    let digests: Vec<Option<String>> = records
+        .iter()
+        .map(|record| crate::receipt::source_sha256(Path::new(&record.source_path)).ok())
+        .collect();
+
     let mut mods = Vec::with_capacity(records.len());
     let mut not_covered = Vec::new();
-    for record in records {
+    for (index, record) in records.iter().enumerate() {
         let context = Context {
             record,
             metadata,
             metadata_fingerprint,
-            game,
+            source_digest: digests[index].as_deref(),
         };
         let mut findings = Vec::new();
         for rule in RULES {
@@ -151,7 +157,7 @@ pub fn diagnose(
         });
     }
 
-    let cache_key = cache_key(records, metadata_fingerprint);
+    let cache_key = cache_key(records, &digests, metadata_fingerprint);
     HealthReport {
         metadata_fingerprint: metadata_fingerprint.to_string(),
         rules,
@@ -179,14 +185,22 @@ fn check_stale_prepared(context: &Context<'_>) -> RuleOutcome {
             }],
         };
     }
-    match crate::receipt::verify_prepared(
-        &record.prepared_path,
-        &record.source_path,
-        &record.id,
-        &record.version,
-        &record.files,
-        context.metadata_fingerprint,
-    ) {
+    let checked = crate::receipt::read(Path::new(&record.prepared_path))
+        .map_err(|error| format!("receipt missing or unreadable: {error}"))
+        .and_then(|receipt| {
+            let Some(source_digest) = context.source_digest else {
+                return Err("source unreadable".to_string());
+            };
+            crate::receipt::verify_inputs(
+                &receipt,
+                &record.id,
+                &record.version,
+                source_digest,
+                context.metadata_fingerprint,
+                &record.files,
+            )
+        });
+    match checked {
         Ok(()) => RuleOutcome::default(),
         Err(reason) => RuleOutcome {
             findings: vec![Finding {
@@ -260,19 +274,21 @@ fn check_missing_target(context: &Context<'_>) -> RuleOutcome {
 
 /// sha256 over the inputs a caller would rebuild the report from: the metadata
 /// fingerprint, every rule and revision, and every record's identity and files.
-fn cache_key(records: &[Record], metadata_fingerprint: &str) -> String {
+fn cache_key(records: &[Record], digests: &[Option<String>], metadata_fingerprint: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(metadata_fingerprint.as_bytes());
     hasher.update(b"\n");
     for rule in RULES {
         hasher.update(format!("{}@{}\n", rule.id, rule.revision).as_bytes());
     }
-    let mut ordered: Vec<&Record> = records.iter().collect();
-    ordered.sort_by(|left, right| left.id.cmp(&right.id));
-    for record in ordered {
+    let mut ordered: Vec<(&Record, &str)> = records
+        .iter()
+        .zip(digests.iter())
+        .map(|(record, digest)| (record, digest.as_deref().unwrap_or("-")))
+        .collect();
+    ordered.sort_by(|left, right| left.0.id.cmp(&right.0.id));
+    for (record, source_digest) in ordered {
         let files = serde_json::to_string(&record.files).unwrap_or_default();
-        let source_digest = crate::receipt::source_sha256(Path::new(&record.source_path))
-            .unwrap_or_else(|_| "-".to_string());
         hasher.update(
             format!(
                 "{}|{}|{}|{}|{}|{}\n",
@@ -446,7 +462,6 @@ mod tests {
             &[profile("Default", &["m1"])],
             Some(&metadata),
             "abcdef1234567890",
-            None,
         );
         let findings = &report.mods[0].findings;
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -472,7 +487,6 @@ mod tests {
             &[profile("Default", &["m1"])],
             Some(&metadata),
             "abcdef1234567890",
-            None,
         );
         assert!(report.mods[0].findings.is_empty(), "{:?}", report.mods);
         assert!(report.not_covered.is_empty(), "{:?}", report.not_covered);
@@ -491,7 +505,6 @@ mod tests {
             &[profile("Default", &["m1"])],
             Some(&metadata),
             "abcdef1234567890",
-            None,
         );
         let findings = &report.mods[0].findings;
         assert_eq!(findings.len(), 1, "{findings:?}");
@@ -504,7 +517,7 @@ mod tests {
         let mut record = record("m1", &[("dd/a", "cc")]);
         record.prepared_path = scratch.root.join("prepared").to_string_lossy().into_owned();
 
-        let report = diagnose(&[record.clone()], &[], None, "abcdef1234567890", None);
+        let report = diagnose(&[record.clone()], &[], None, "abcdef1234567890");
         assert_eq!(report.mods[0].findings.len(), 1, "{:?}", report.mods);
         assert_eq!(report.mods[0].findings[0].rule_id, "stale-prepared");
         assert_eq!(report.mods[0].findings[0].risk, "medium");
@@ -528,10 +541,10 @@ mod tests {
         };
         crate::receipt::write(&prepared, &receipt).expect("write receipt");
 
-        let fresh = diagnose(&[record.clone()], &[], None, "abcdef1234567890", None);
+        let fresh = diagnose(&[record.clone()], &[], None, "abcdef1234567890");
         assert!(fresh.mods[0].findings.is_empty(), "{:?}", fresh.mods);
 
-        let stale = diagnose(&[record.clone()], &[], None, "ff00000000000000", None);
+        let stale = diagnose(&[record.clone()], &[], None, "ff00000000000000");
         let findings = &stale.mods[0].findings;
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].rule_id, "stale-prepared");
@@ -540,7 +553,7 @@ mod tests {
         // Same fingerprint, but the record's files no longer match the receipt.
         let mut edited = record.clone();
         edited.files.insert("dd/a".to_string(), "ee".to_string());
-        let changed = diagnose(&[edited], &[], None, "abcdef1234567890", None);
+        let changed = diagnose(&[edited], &[], None, "abcdef1234567890");
         let findings = &changed.mods[0].findings;
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].rule_id, "stale-prepared");
@@ -560,7 +573,6 @@ mod tests {
             &[profile("Default", &["other"])],
             Some(&metadata),
             "abcdef1234567890",
-            None,
         );
         let entry = &report.mods[0];
         assert_eq!(entry.mod_id, "m1");
@@ -577,7 +589,7 @@ mod tests {
         let metadata = open_metadata(&database);
 
         let root_patch = record("m1", &[("@root/override.ini", "aa")]);
-        let report = diagnose(&[root_patch], &[], Some(&metadata), "abcdef1234567890", None);
+        let report = diagnose(&[root_patch], &[], Some(&metadata), "abcdef1234567890");
         assert_eq!(report.not_covered.len(), 1, "{:?}", report.not_covered);
         let entry = &report.not_covered[0];
         assert_eq!(entry.mod_id, "m1");
@@ -588,7 +600,7 @@ mod tests {
 
         // Without any database the bundle rule says so instead of claiming ok.
         let bundle_only = record("m2", &[("ab/ab", "aa")]);
-        let report = diagnose(&[bundle_only], &[], None, "abcdef1234567890", None);
+        let report = diagnose(&[bundle_only], &[], None, "abcdef1234567890");
         let entry = report
             .not_covered
             .iter()
@@ -602,7 +614,7 @@ mod tests {
         // A prepared record without a fingerprint cannot be checked either.
         let mut prepared = record("m3", &[("ab/ab", "aa")]);
         prepared.prepared_path = scratch.root.join("prepared").to_string_lossy().into_owned();
-        let report = diagnose(&[prepared], &[], None, "", None);
+        let report = diagnose(&[prepared], &[], None, "");
         let entry = report
             .not_covered
             .iter()
@@ -635,7 +647,6 @@ mod tests {
             &profiles,
             Some(&metadata),
             metadata.fingerprint(),
-            Some(&scratch.root),
         );
         let after = listing(&scratch.root);
         assert_eq!(before, after, "diagnose must not write anything");
@@ -644,11 +655,11 @@ mod tests {
     #[test]
     fn cache_key_is_deterministic_and_tracks_the_fingerprint() {
         let records = [record("b", &[("ab/ab", "aa")]), record("a", &[("cd/cd", "bb")])];
-        let first = diagnose(&records, &[], None, "abc", None);
-        let second = diagnose(&records, &[], None, "abc", None);
+        let first = diagnose(&records, &[], None, "abc");
+        let second = diagnose(&records, &[], None, "abc");
         assert_eq!(first.cache_key, second.cache_key);
         assert_eq!(first.cache_key.len(), 64);
-        let other = diagnose(&records, &[], None, "def", None);
+        let other = diagnose(&records, &[], None, "def");
         assert_ne!(first.cache_key, other.cache_key);
 
         // Order of records does not matter: the key is built over ids sorted.
@@ -657,7 +668,6 @@ mod tests {
             &[],
             None,
             "abc",
-            None,
         );
         assert_eq!(first.cache_key, reversed.cache_key);
     }

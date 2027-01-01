@@ -396,7 +396,14 @@ pub fn apply_claims(
     // Restore with no claims needs no library, so only load it when there is one.
     if !resolution.claims.is_empty() {
         let records = crate::claims::load_records(manager)?;
+        let mut verified: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let metadata_fingerprint = scope.metadata().as_str();
         for claim in resolution.claims.values() {
+            // One receipt check per mod: verifying hashes the source tree, and a mod
+            // with 101 targets would otherwise hash the same tree 101 times.
+            if !verified.insert(claim.mod_id.as_str()) {
+                continue;
+            }
             let Some(record) = records.iter().find(|item| item.id == claim.mod_id) else {
                 return Err(ApplyError::StalePrepared {
                     mod_id: claim.mod_id.clone(),
@@ -409,7 +416,7 @@ pub fn apply_claims(
                 &record.id,
                 &record.version,
                 &record.files,
-                scope.metadata().as_str(),
+                metadata_fingerprint,
             )
             .map_err(|reason| ApplyError::StalePrepared {
                 mod_id: record.id.clone(),

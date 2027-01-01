@@ -122,25 +122,21 @@ pub fn is_current(
         && &receipt.files == files
 }
 
-/// Read the receipt in `prepared_path`, hash `source_path` and compare everything.
-/// Ok(()) only when the receipt exists, parses, and matches the current inputs.
-pub fn verify_prepared(
-    prepared_path: &str,
-    source_path: &str,
+/// Compare a parsed receipt with inputs already measured. Same contract as
+/// `verify_prepared`, for callers that hashed the source tree for another reason.
+pub fn verify_inputs(
+    receipt: &PreparedReceipt,
     mod_id: &str,
     version: &str,
-    files: &BTreeMap<String, String>,
+    source_sha256: &str,
     metadata_fingerprint: &str,
+    files: &BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let receipt = read(Path::new(prepared_path))
-        .map_err(|error| format!("receipt missing or unreadable: {error}"))?;
-    let source_sha256 = source_sha256(Path::new(source_path))
-        .map_err(|error| format!("source unreadable: {error}"))?;
     if is_current(
-        &receipt,
+        receipt,
         mod_id,
         version,
-        &source_sha256,
+        source_sha256,
         metadata_fingerprint,
         files,
     ) {
@@ -172,6 +168,30 @@ pub fn verify_prepared(
         "prepared output is stale: {}",
         reasons.join(", ")
     ))
+}
+
+/// Read the receipt in `prepared_path`, hash `source_path` and compare everything.
+/// Ok(()) only when the receipt exists, parses, and matches the current inputs.
+pub fn verify_prepared(
+    prepared_path: &str,
+    source_path: &str,
+    mod_id: &str,
+    version: &str,
+    files: &BTreeMap<String, String>,
+    metadata_fingerprint: &str,
+) -> Result<(), String> {
+    let receipt = read(Path::new(prepared_path))
+        .map_err(|error| format!("receipt missing or unreadable: {error}"))?;
+    let source_sha256 = source_sha256(Path::new(source_path))
+        .map_err(|error| format!("source unreadable: {error}"))?;
+    verify_inputs(
+        &receipt,
+        mod_id,
+        version,
+        &source_sha256,
+        metadata_fingerprint,
+        files,
+    )
 }
 
 #[cfg(test)]

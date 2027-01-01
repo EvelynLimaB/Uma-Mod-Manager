@@ -304,14 +304,18 @@ pub fn health(manager: &Path) -> Result<crate::health::HealthReport, UiError> {
     let records = claims::load_records(manager).unwrap_or_default();
     let profiles = claims::load_profiles(manager).unwrap_or_default();
     let metadata = open_metadata(manager, None).ok();
-    let fingerprint = metadata_fingerprint(manager).unwrap_or_default();
-    let game = game_root(manager);
+    // The opened handle already fingerprinted the file; hash it again only when
+    // opening failed (a rotated key still leaves the file readable).
+    let fingerprint = metadata
+        .as_ref()
+        .map(|item| item.fingerprint().to_string())
+        .or_else(|| metadata_fingerprint(manager))
+        .unwrap_or_default();
     Ok(crate::health::diagnose(
         &records,
         &profiles,
         metadata.as_ref(),
         &fingerprint,
-        game.as_deref(),
     ))
 }
 
@@ -1099,8 +1103,14 @@ impl From<Resolution> for PlanView {
 /// The Conflicts screen: what would be installed, and what blocks it.
 pub fn plan(manager: &Path, profile: &str, region: &str) -> Result<PlanView, UiError> {
     let mut view: PlanView = claims::resolve(manager, profile, region)?.into();
-    add_stale_blockers(manager, &view.profile, &mut view.blockers);
-    enrich_assets(manager, &mut view);
+    // One metadata read serves both the staleness blockers and the asset labels.
+    let metadata = open_metadata(manager, None).ok();
+    let fingerprint = metadata
+        .as_ref()
+        .map(|item| item.fingerprint().to_string())
+        .or_else(|| metadata_fingerprint(manager));
+    add_stale_blockers(manager, &view.profile, fingerprint.as_deref(), &mut view.blockers);
+    enrich_assets(metadata.as_ref(), &mut view);
     Ok(view)
 }
 
@@ -1140,13 +1150,17 @@ fn verify_record(record: &claims::Record, metadata_fp: Option<&str>) -> Result<(
 
 /// Prepared mods enabled by `profile` that no longer match their inputs block it,
 /// because `apply` would refuse them anyway and the reason belongs in the plan.
-fn add_stale_blockers(manager: &Path, profile: &str, blockers: &mut Vec<String>) {
+fn add_stale_blockers(
+    manager: &Path,
+    profile: &str,
+    metadata_fp: Option<&str>,
+    blockers: &mut Vec<String>,
+) {
     let records = claims::load_records(manager).unwrap_or_default();
     let profiles = claims::load_profiles(manager).unwrap_or_default();
     let Some(selected) = profiles.iter().find(|item| item.name == profile) else {
         return;
     };
-    let metadata_fp = metadata_fingerprint(manager);
     for mod_id in &selected.enabled {
         let Some(record) = records.iter().find(|item| &item.id == mod_id) else {
             continue;
@@ -1154,7 +1168,7 @@ fn add_stale_blockers(manager: &Path, profile: &str, blockers: &mut Vec<String>)
         if record.files.is_empty() || record.prepared_path.is_empty() {
             continue;
         }
-        if let Err(reason) = verify_record(record, metadata_fp.as_deref()) {
+        if let Err(reason) = verify_record(record, metadata_fp) {
             blockers.push(format!(
                 "{}: prepared output is stale ({reason}); run prepare",
                 record.id
@@ -1168,8 +1182,8 @@ fn add_stale_blockers(manager: &Path, profile: &str, blockers: &mut Vec<String>)
 /// Name the game asset behind each target, when the metadata can be read.
 ///
 /// Best effort on purpose: a rotated key must cost a label, not the plan.
-fn enrich_assets(manager: &Path, view: &mut PlanView) {
-    let Ok(metadata) = open_metadata(manager, None) else {
+fn enrich_assets(metadata: Option<&crate::meta::Metadata>, view: &mut PlanView) {
+    let Some(metadata) = metadata else {
         return;
     };
     for claim in &mut view.claims {

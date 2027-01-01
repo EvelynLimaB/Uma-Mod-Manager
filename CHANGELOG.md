@@ -5,6 +5,7 @@ All notable changes to the Linux/Proton fork are documented here.
 > **Where the Rust engine's history lives.** The engine under `rust/` is released by tag, with an
 > installer and checksums attached to each one, so its changelog is the release list:
 >
+> - [`rust-v0.2.11`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.11) — apply verifies prepared receipts once per mod; health reuses each source hash; health and plan reuse the metadata fingerprint when metadata opens successfully.
 > - [`rust-v0.2.10`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.10) — launch preflight against `active.json` (`umml preflight`, `launch --anyway`); prepared-mod receipt (source hash, metadata fingerprint, revision) with stale = needs prepare; read-only mod health rules (`stale-prepared`, `missing-target`); `umml health`; `status` gains `stale_mods` and `drifted_targets`
 > - [`rust-v0.2.9`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.9) — read-only add-on inventory (Settings, `umml addons`); apply/restore proven not to touch add-on files; atomic rename retries on Windows access denied
 > - [`rust-v0.2.8`](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases/tag/rust-v0.2.8) — installs and updates go through one FIFO queue with progress; downloads get their own timeouts, retry once and leave no partial file; concurrent writes no longer collide
