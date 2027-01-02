@@ -410,6 +410,12 @@ as an alternative. Both assets and their SHA-256 lines are published by
    fixes: keyboard-friendly mod rows, Remove disabled without selection,
    Clear search, Discover retry and stale-request guard, and Default stays
    visible in a fresh library.
+   **`rust-v0.2.14`**: documentation-only release. README redesigned with a
+   centered header and current Library screenshot, lean install steps, Rust
+   capabilities separated from the frozen Python manager, and data-location
+   and NSFW wording aligned with the engine. Python features, workflows,
+   downloads, GameBanana behavior and development checks moved to
+   `docs/PYTHON_LEGACY.md`; `docs/README.md` indexes it.
 
 ## Traps already paid for
 

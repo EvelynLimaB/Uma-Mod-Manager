@@ -31,7 +31,7 @@ Global server. It is a fork and continuation of [UMML / UmaMusume Mod Loader](ht
 ## Install (Windows, Global)
 
 1. Open [Releases](https://github.com/EvelynLimaB/Uma-Mod-Manager/releases?q=rust-v) and take
-   `umml-<version>-windows-x64-setup.exe` — currently **`0.2.13`**.
+   `umml-<version>-windows-x64-setup.exe` — currently **`0.2.14`**.
 2. Run it. It installs for the current user only (*no administrator prompt*) and adds a Start Menu
    entry; a desktop shortcut is optional.
 3. Verify the download first if you like: download `SHA256SUMS.txt` from the same Release and compare
@@ -46,7 +46,7 @@ Global server. It is a fork and continuation of [UMML / UmaMusume Mod Loader](ht
 > redistributable, because the C runtime is linked statically.
 
 The installer does not touch `PATH`, so the command line lives inside the program folder:
-`"%LOCALAPPDATA%\Programs\Uma Mod Manager\umml.exe" --version` prints `umml 0.2.13` for that build.
+`"%LOCALAPPDATA%\Programs\Uma Mod Manager\umml.exe" --version` prints `umml 0.2.14` for that build.
 The portable zip has the same binaries beside `Run.cmd`.
 
 > [!WARNING]
@@ -69,7 +69,7 @@ The portable zip has the same binaries beside `Run.cmd`.
 
 ## What's in this version
 
-**Rust engine `0.2.13`** is the build to install. It is unsigned, so SmartScreen may warn on first
+**Rust engine `0.2.14`** is the build to install. It is unsigned, so SmartScreen may warn on first
 run. The `0.2.10` release was the one installed and started on a clean Windows (Windows Sandbox,
 no Visual C++ redistributable).
 
@@ -94,7 +94,7 @@ mods, not for a newer version of itself.
 
 | | what it is | state |
 |---|---|---|
-| [`rust/`](rust/README.md) | the engine that ships today: CLI, Windows window, MCP server | **`0.2.13`** — install this. Windows x64, Global; Linux CLI and MCP |
+| [`rust/`](rust/README.md) | the engine that ships today: CLI, Windows window, MCP server | **`0.2.14`** — install this. Windows x64, Global; Linux CLI and MCP |
 | the Python manager at the repository root | the original manager, kept as the **behavioural oracle** | frozen at `0.2.0~alpha22` |
 
 The Python build is not abandoned. It decides what the Rust build must do in the situations nobody
