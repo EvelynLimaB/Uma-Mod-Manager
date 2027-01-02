@@ -403,6 +403,13 @@ as an alternative. Both assets and their SHA-256 lines are published by
    a live System option (`prefers-color-scheme`), 12 px badges/help text and
    17 px section headings; Tk Light status colours were aligned to the same
    contrast floor.
+   **`rust-v0.2.13`**: the window gets a loading-screen backdrop with 24
+   original pastel horseshoes falling and turning slowly over a subtly
+   tinted faceted ground; Light and Dark share geometry and motion, High
+   contrast hides the backdrop, and pause/reduced motion stop it. Review
+   fixes: keyboard-friendly mod rows, Remove disabled without selection,
+   Clear search, Discover retry and stale-request guard, and Default stays
+   visible in a fresh library.
 
 ## Traps already paid for
 
