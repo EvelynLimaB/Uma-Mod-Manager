@@ -7,23 +7,85 @@
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="icon-shoe" viewBox="0 0 24 24">
+      <path class="icon-gold" d="M4 4h5v3a5 5 0 1 0 6 0V4h5v3.8a9 9 0 1 1-16 0Z"/>
+      <path class="icon-detail" d="M7 10h.1m1.4 5h.1m3.4 2h.1m3.4-2h.1m1.4-5h.1"/>
+    </symbol>
+    <symbol id="icon-track" viewBox="0 0 24 24">
+      <rect class="icon-rose" x="2.5" y="5" width="19" height="14" rx="7"/>
+      <rect class="icon-green" x="7" y="9" width="10" height="6" rx="3"/>
+      <path class="icon-detail" d="M5 12h.1M19 12h.1"/>
+    </symbol>
+    <symbol id="icon-flags" viewBox="0 0 24 24">
+      <path d="m6 21 11-18M18 21 7 3"/>
+      <path class="icon-gold" d="m17 3 4 3-3 5-4-3Z"/>
+      <path class="icon-rose" d="M7 3 3 6l3 5 4-3Z"/>
+    </symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24">
+      <path d="M5 4v16m7-16v16m7-16v16"/>
+      <circle class="icon-green" cx="5" cy="9" r="2.5"/>
+      <circle class="icon-gold" cx="12" cy="15" r="2.5"/>
+      <circle class="icon-rose" cx="19" cy="8" r="2.5"/>
+    </symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24">
+      <circle class="icon-gold" cx="12" cy="12" r="9"/>
+      <path class="icon-green" d="m10 8 6 4-6 4Z"/>
+    </symbol>
+    <symbol id="icon-plan" viewBox="0 0 24 24">
+      <rect class="icon-green" x="5" y="4" width="14" height="17" rx="2"/>
+      <path class="icon-gold" d="M9 3h6v4H9Z"/>
+      <path d="m8.5 13 2 2 5-5"/>
+    </symbol>
+    <symbol id="backdrop-horseshoe" viewBox="0 0 24 24">
+      <path d="M4 4h5v3a5 5 0 1 0 6 0V4h5v3.8a9 9 0 1 1-16 0Z"/>
+    </symbol>
+  </svg>
+  <div class="backdrop" aria-hidden="true">
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+    <svg class="backdrop-shoe" aria-hidden="true" focusable="false"><use href="#backdrop-horseshoe"/></svg>
+  </div>
+
   <header class="bar">
-    <div class="brand">UMA <span>MOD</span></div>
-    <nav class="tabs">
-      <button data-view="library" class="tab active">Library</button>
-      <button data-view="discover" class="tab">Discover</button>
-      <button data-view="conflicts" class="tab">Conflicts</button>
-      <button data-view="settings" class="tab">Settings</button>
+    <div class="brand"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-shoe"/></svg>UMA <span>MOD</span></div>
+    <nav class="tabs" aria-label="Main">
+      <button data-view="library" class="tab active" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-shoe"/></svg>Library</button>
+      <button data-view="discover" class="tab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-track"/></svg>Discover</button>
+      <button data-view="conflicts" class="tab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-flags"/></svg>Conflicts</button>
+      <button data-view="settings" class="tab"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-sliders"/></svg>Settings</button>
     </nav>
     <div class="status">
       <span class="pill" id="profile-pill">Profile: Default</span>
       <span class="pill" id="game-pill">checking game…</span>
-      <button class="button primary" id="play" title="Launch the game through Steam">▶ Play</button>
+      <button class="button primary" id="play" title="Launch the game through Steam"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-play"/></svg><span id="play-label">Play</span></button>
     </div>
   </header>
 
   <main>
-    <section id="view-library" class="view active">
+    <section id="view-library" class="view active" aria-labelledby="library-heading">
+      <h1 class="section-band" id="library-heading">Library</h1>
       <div class="banner" id="setup-banner" hidden>
         <div>
           <strong>Game not found.</strong>
@@ -78,15 +140,15 @@
           <div class="actions">
             <button class="button" id="prepare" hidden>Prepare</button>
             <button class="button" id="update" hidden>Update mod</button>
-            <button class="button danger" id="remove">Remove</button>
+            <button class="button danger" id="remove" disabled>Remove</button>
           </div>
         </aside>
       </div>
 
       <footer class="footer">
         <div class="footer-left">
-          <button class="button" id="plan-button">Preview profile plan</button>
-          <span id="result" class="note"></span>
+          <button class="button" id="plan-button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#icon-plan"/></svg>Preview profile plan</button>
+          <span id="result" class="note" aria-live="polite"></span>
         </div>
         <div class="footer-right">
           <span class="note" id="storage"></span>
@@ -101,7 +163,8 @@
       </details>
     </section>
 
-    <section id="view-discover" class="view">
+    <section id="view-discover" class="view" aria-labelledby="discover-heading">
+      <h1 class="section-band" id="discover-heading">Discover</h1>
       <div class="row">
         <input class="search" id="discover-query" placeholder="Search the Global catalogue">
         <button class="button" id="discover-search">Search</button>
@@ -127,8 +190,8 @@
       <div id="discover-list" class="cards"></div>
     </section>
 
-    <section id="view-conflicts" class="view">
-      <h2>Conflicts</h2>
+    <section id="view-conflicts" class="view" aria-labelledby="conflicts-heading">
+      <h1 class="section-band" id="conflicts-heading">Conflicts</h1>
       <p class="note" id="conflict-note">Preview a profile to see what it installs and what blocks it.</p>
       <table class="mods">
         <thead><tr><th>Target</th><th>Mod</th><th>Version</th></tr></thead>
@@ -136,8 +199,8 @@
       </table>
     </section>
 
-    <section id="view-settings" class="view">
-      <h2>Settings</h2>
+    <section id="view-settings" class="view" aria-labelledby="settings-heading">
+      <h1 class="section-band" id="settings-heading">Settings</h1>
       <div class="grid">
         <label class="field">
           <span>Theme</span>
@@ -154,6 +217,13 @@
             <button class="button" id="detect">Find game</button>
             <span class="note" id="detect-result"></span>
           </div>
+        </div>
+        <div class="field wide">
+          <label class="toggle">
+            <input type="checkbox" id="pause-scenery" aria-describedby="scenery-description">
+            Pause background animation
+          </label>
+          <small id="scenery-description">High contrast hides the pattern. Your system’s reduced-motion setting also stops the animation.</small>
         </div>
         <div class="field wide">
           <h3>Add-ons</h3>

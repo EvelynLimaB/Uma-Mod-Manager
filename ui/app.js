@@ -37,6 +37,7 @@ let nextId = 1;
 // The first load tries to find the game once, so a new user does not have to click
 // "Find game" for something the program can do itself.
 let detectAttempted = false;
+let discoverRequest = 0;
 
 function bridged() {
   return Boolean(window.ipc && window.ipc.postMessage);
@@ -79,6 +80,7 @@ window.__ummlReply = (payload) => {
 // query parameter; never active in the app.
 // ---------------------------------------------------------------------------
 if (new URLSearchParams(location.search).has("mock")) {
+  let mockTheme = "dark";
   const entries = [
     { id: 638345, name: "dad rudolf glasses on", author: "tatara_hisoka", downloads: 0, category: "Skins", nsfw: false, thumbnail: "https://images.gamebanana.com/img/ss/mods/dad.jpg" },
     { id: 697659, name: "Sukumizu Bikini Bottom Style", author: "Shibiko", downloads: 0, category: "Skins", nsfw: false, thumbnail: "https://images.gamebanana.com/img/ss/mods/suku.jpg" },
@@ -111,7 +113,7 @@ if (new URLSearchParams(location.search).has("mock")) {
           game_found: state.gameFound, manager: "C:/mock/UMML Manager",
         };
       } else if (request.cmd === "settings_get") {
-        data = { dat_path: state.dat, meta_path: "", theme: "dark", manager: "C:/mock/UMML Manager" };
+        data = { dat_path: state.dat, meta_path: "", theme: mockTheme, manager: "C:/mock/UMML Manager" };
       } else if (request.cmd === "addons") {
         data = {
           found: true,
@@ -205,6 +207,7 @@ if (new URLSearchParams(location.search).has("mock")) {
       } else if (request.cmd === "pick_archive") {
         data = { path: "C:/mock/mod.zip" };
       } else if (request.cmd === "settings_set") {
+        if (request.args.theme) mockTheme = request.args.theme;
         data = request.args;
       } else {
         ok = false;
@@ -223,6 +226,20 @@ const profileSelect = document.getElementById("profile-select");
 const profilePill = document.getElementById("profile-pill");
 const empty = document.getElementById("library-empty");
 
+function renderProfileIdentity() {
+  const name = state.profile;
+  profilePill.textContent = `Profile: ${name}`;
+  profilePill.title = profilePill.textContent;
+
+  let hash = 0;
+  if (name !== "Default") {
+    for (let i = 0; i < name.length; i++) {
+      hash = (Math.imul(hash, 31) + name.charCodeAt(i)) | 0;
+    }
+  }
+  document.documentElement.dataset.profileColor = ["mint", "rose", "violet", "gold"][hash & 3];
+}
+
 function visibleMods() {
   const needle = state.search.trim().toLowerCase();
   if (!needle) return state.mods;
@@ -236,7 +253,14 @@ function renderMods() {
   empty.hidden = state.mods.length > 0;
   if (!mods.length && state.mods.length) {
     const row = document.createElement("tr");
-    row.innerHTML = `<td colspan="6" class="note">No mod matches “${escapeHtml(state.search)}”.</td>`;
+    row.innerHTML = `<td colspan="6" class="note">No mod matches “${escapeHtml(state.search)}”. <button type="button" class="button clear-search">Clear search</button></td>`;
+    row.querySelector(".clear-search").addEventListener("click", () => {
+      const input = document.getElementById("library-search");
+      input.value = "";
+      state.search = "";
+      renderMods();
+      input.focus();
+    });
     rows.appendChild(row);
   }
   for (const mod of mods) {
@@ -246,7 +270,7 @@ function renderMods() {
     row.classList.toggle("disabled", !mod.enabled);
     row.innerHTML = `
       <td class="check"><input type="checkbox" ${mod.enabled ? "checked" : ""} aria-label="Enable ${escapeHtml(mod.name)}"></td>
-      <td title="${escapeHtml(mod.name)}">${escapeHtml(mod.name)}</td>
+      <td title="${escapeHtml(mod.name)}"><button type="button" class="row-open" aria-label="Show details for ${escapeHtml(mod.name)}">${escapeHtml(mod.name)}</button></td>
       <td>${escapeHtml(mod.version)}</td>
       <td>${escapeHtml(mod.source)}</td>
       <td class="numeric">${formatBytes(mod.bytes)}</td>
@@ -315,12 +339,15 @@ function armRestore() {
 }
 
 function select(id) {
-  state.selectedId = id;
   const mod = state.mods.find((item) => item.id === id);
+  state.selectedId = mod ? id : null;
   for (const row of rows.querySelectorAll("tr")) {
-    row.classList.toggle("selected", row.dataset.id === id);
+    const selected = Boolean(mod) && row.dataset.id === id;
+    row.classList.toggle("selected", selected);
+    if (selected) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
   }
-  document.getElementById("detail-title").textContent = mod ? mod.name : id;
+  document.getElementById("detail-title").textContent = mod ? mod.name : "Select a mod";
   document.getElementById("detail-meta").textContent = mod
     ? `${mod.source} · ${mod.id} · v${mod.version} · ${formatBytes(mod.bytes)}`
     : "";
@@ -329,6 +356,7 @@ function select(id) {
         ? "Enabled in this profile: its targets are part of the next apply."
         : "Disabled in this profile: its targets are left alone by the next apply.")
     : "";
+  document.getElementById("remove").disabled = !mod;
   // A mod whose preparation failed (rotated metadata key, a bad bundle) can be
   // retried here instead of being unstuck only from a terminal.
   document.getElementById("prepare").hidden = !mod || mod.state !== "needs prepare";
@@ -492,7 +520,7 @@ document.getElementById("library-search").addEventListener("input", (event) => {
 
 profileSelect.addEventListener("change", async (event) => {
   state.profile = event.target.value;
-  profilePill.textContent = `Profile: ${state.profile}`;
+  renderProfileIdentity();
   state.selectedId = null;
   await load();
 });
@@ -745,6 +773,8 @@ async function loadDiscover() {
   const list = document.getElementById("discover-list");
   const query = document.getElementById("discover-query").value;
   const sort = document.getElementById("discover-sort").value;
+  const request = ++discoverRequest;
+  list.setAttribute("aria-busy", "true");
   list.textContent = "loading…";
   const perPage = 24;
   const response = await call("discover", {
@@ -753,8 +783,15 @@ async function loadDiscover() {
     query,
     sort,
   });
+  // A slow reply must not replace the results of a newer query.
+  if (request !== discoverRequest) return;
+  list.removeAttribute("aria-busy");
   if (!response || !response.ok) {
-    list.textContent = response ? `failed: ${response.error}` : "no bridge";
+    showDiscoverMessage(
+      response ? `failed: ${response.error}` : "no bridge",
+      "Try again",
+      () => loadDiscover()
+    );
     return;
   }
   const entries = response.data || [];
@@ -765,6 +802,26 @@ async function loadDiscover() {
   document.getElementById("discover-page").textContent = `page ${state.discoverPage}`;
   document.getElementById("discover-prev").disabled = state.discoverPage <= 1;
   document.getElementById("discover-next").disabled = !state.discoverFull;
+}
+
+function showDiscoverMessage(message, actionLabel, action) {
+  const list = document.getElementById("discover-list");
+  list.innerHTML = "";
+  const wrapper = document.createElement("div");
+  wrapper.className = "discover-message";
+  const text = document.createElement("span");
+  text.className = "note";
+  text.textContent = message;
+  wrapper.appendChild(text);
+  if (actionLabel && action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button";
+    button.textContent = actionLabel;
+    button.addEventListener("click", action);
+    wrapper.appendChild(button);
+  }
+  list.appendChild(wrapper);
 }
 
 // The category list comes from what the page actually returned, so it never offers
@@ -801,12 +858,39 @@ function renderDiscover() {
   list.innerHTML = "";
   const entries = visibleEntries();
   if (!entries.length) {
+    const query = document.getElementById("discover-query").value.trim();
     const hasHidden = (state.discoverEntries || []).length > 0;
-    list.textContent = hasHidden
-      ? "everything on this page is hidden by the filters"
-      : state.discoverPage > 1
-        ? "nothing on this page"
-        : "nothing found";
+    if (hasHidden) {
+      const canClear = Boolean(state.category);
+      showDiscoverMessage(
+        "everything on this page is hidden by the filters",
+        canClear ? "Clear category filter" : null,
+        canClear
+          ? () => {
+              state.category = "";
+              document.getElementById("discover-category").value = "";
+              renderDiscover();
+            }
+          : null
+      );
+    } else if (state.discoverPage > 1) {
+      showDiscoverMessage("nothing on this page", "Previous page", () => {
+        state.discoverPage = Math.max(1, state.discoverPage - 1);
+        loadDiscover();
+      });
+    } else {
+      showDiscoverMessage(
+        "nothing found",
+        query ? "Clear search" : null,
+        query
+          ? () => {
+              document.getElementById("discover-query").value = "";
+              state.discoverPage = 1;
+              loadDiscover();
+            }
+          : null
+      );
+    }
     return;
   }
   for (const entry of entries) {
@@ -1015,6 +1099,29 @@ async function loadAddons() {
   list.hidden = false;
 }
 
+const pauseScenery = document.getElementById("pause-scenery");
+const sceneryStorageKey = "umml.scenery.paused";
+
+function updateScenery() {
+  document.documentElement.toggleAttribute("data-scenery-paused", pauseScenery.checked);
+}
+
+try {
+  pauseScenery.checked = window.localStorage.getItem(sceneryStorageKey) === "1";
+} catch {
+  // Storage may be disabled. The checkbox still controls this window.
+}
+updateScenery();
+
+pauseScenery.addEventListener("change", () => {
+  updateScenery();
+  try {
+    window.localStorage.setItem(sceneryStorageKey, pauseScenery.checked ? "1" : "0");
+  } catch {
+    // Keep the current window's choice if persistence is unavailable.
+  }
+});
+
 const themeSelect = document.getElementById("theme-select");
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 
@@ -1129,9 +1236,12 @@ document.getElementById("detect").addEventListener("click", detectGame);
 // ---------------------------------------------------------------------------
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach((item) => {
+      item.classList.toggle("active", item === tab);
+      if (item === tab) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
     document.querySelectorAll(".view").forEach((view) => view.classList.remove("active"));
-    tab.classList.add("active");
     document.getElementById(`view-${tab.dataset.view}`).classList.add("active");
     if (tab.dataset.view === "discover") loadDiscover();
   });
@@ -1139,16 +1249,22 @@ document.querySelectorAll(".tab").forEach((tab) => {
 
 async function load() {
   if (!bridged()) {
+    renderProfileIdentity();
     renderMods();
     if (state.mods.length) select(state.mods[0].id);
+    else select(null);
     return;
-  }  await loadSettings();
+  }
+  await loadSettings();
   const response = await call("library_summary", { profile: state.profile });
   if (response && response.ok) {
     const data = response.data;
     state.mods = data.mods || [];
-    state.profiles = data.profiles || ["Default"];
     state.profile = data.profile || "Default";
+    const profileNames = Array.isArray(data.profiles) ? [...data.profiles] : [];
+    if (!profileNames.includes("Default")) profileNames.unshift("Default");
+    if (!profileNames.includes(state.profile)) profileNames.push(state.profile);
+    state.profiles = profileNames;
     state.totalBytes = data.total_bytes || 0;
     state.cacheBytes = data.cache_bytes || 0;
     state.pending = data.pending || 0;
@@ -1164,7 +1280,7 @@ async function load() {
       option.selected = name === state.profile;
       profileSelect.appendChild(option);
     }
-    profilePill.textContent = `Profile: ${state.profile}`;
+    renderProfileIdentity();
 
     document.getElementById("game-pill").textContent = state.gameFound ? "game found" : "game not found";
     document.getElementById("setup-banner").hidden = state.gameFound;
@@ -1182,7 +1298,7 @@ async function load() {
     }
     renderMods();
     if (!state.selectedId && state.mods.length) select(state.mods[0].id);
-    else if (state.selectedId) select(state.selectedId);
+    else select(state.selectedId);
     refreshUpdates();
   } else {
     document.getElementById("game-pill").textContent = "bridge error";
@@ -1215,7 +1331,7 @@ async function refreshStatus() {
 
   const play = document.getElementById("play");
   play.disabled = running;
-  play.textContent = running ? "Game running" : "▶ Play";
+  document.getElementById("play-label").textContent = running ? "Game running" : "Play";
   play.title = running ? "Close the game before applying or restoring" : "Launch the game through Steam";
 }
 

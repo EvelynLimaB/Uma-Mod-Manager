@@ -30,6 +30,8 @@ Start with the document matching the job at hand. Reading every architecture not
 | [`SIGNING.md`](SIGNING.md) | Everyone | Why the build is unsigned, what a certificate changes, and the options on the table |
 | [`UX_PASS.md`](UX_PASS.md) | Contributors | What comparable managers settled on, and what this interface is still missing |
 | [`ROADMAP_GLOBAL.md`](ROADMAP_GLOBAL.md) | Everyone | The Global-server roadmap the port is measured against |
+| [`WEBVIEW_THEMES.md`](WEBVIEW_THEMES.md) | Contributors | WebView Light/Dark/System/High contrast tokens, loading-style horseshoe backdrop, pause, and preview workflow |
+| [`revisao-ui.md`](revisao-ui.md) | Contributors | UI Atlas review findings, fixes, and verification evidence for the WebView interface |
 
 ## Player and creator references
 
