@@ -10,7 +10,7 @@ Start with the document matching the job at hand. Reading every architecture not
 | --- | --- | --- |
 | [`../README.md`](../README.md) | Everyone | Project identity, features, downloads, workflows, layout, and status |
 | [`DOWNLOADS.md`](DOWNLOADS.md) | Everyone | Live total and per-release asset download counters and their limitations |
-| [`releases/0.2.0-alpha.19.md`](releases/0.2.0-alpha.19.md) | Testers | Exact alpha19 Community Test changes, priorities, known limitations, safety, and feedback |
+| [`releases/0.2.0-alpha.22.md`](releases/0.2.0-alpha.22.md) | Testers | Exact alpha22 Community Test changes, priorities, known limitations, safety, and feedback |
 | [`TESTING_AND_FEEDBACK.md`](TESTING_AND_FEEDBACK.md) | Testers | Exact-build evidence, player/creator test matrix, support bundles, severity, privacy, and reporting |
 | [`../MANAGER_README.md`](../MANAGER_README.md) | Players | Installation, interface, automatic preparation, profiles, deployment, recovery, support bundles, and CLI |
 | [`MOD_CREATOR_GUIDE.md`](MOD_CREATOR_GUIDE.md) | Mod creators | Workspace, targeting, options, compatibility, validation, testing, and publishing workflow |
@@ -32,6 +32,12 @@ Start with the document matching the job at hand. Reading every architecture not
 | [`ROADMAP_GLOBAL.md`](ROADMAP_GLOBAL.md) | Everyone | The Global-server roadmap the port is measured against |
 | [`WEBVIEW_THEMES.md`](WEBVIEW_THEMES.md) | Contributors | WebView Light/Dark/System/High contrast tokens, loading-style horseshoe backdrop, pause, and preview workflow |
 | [`revisao-ui.md`](revisao-ui.md) | Contributors | UI Atlas review findings, fixes, and verification evidence for the WebView interface |
+
+## Frozen Python manager
+
+| Document | Audience | Purpose |
+| --- | --- | --- |
+| [`PYTHON_LEGACY.md`](PYTHON_LEGACY.md) | Everyone | Frozen `0.2.0~alpha22` manager: features, workflows, downloads, Community Test programme, GameBanana behavior, and development checks |
 
 ## Player and creator references
 
